@@ -1,0 +1,1 @@
+-- Person2: followers: follower_id, followee_id, status (pending/accepted)

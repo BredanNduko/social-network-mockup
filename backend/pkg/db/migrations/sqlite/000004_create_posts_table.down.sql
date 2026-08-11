@@ -1,0 +1,1 @@
+-- Person2: rollback for 000004_create_posts_table

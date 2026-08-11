@@ -1,0 +1,1 @@
+-- Person3: notifications: id, user_id, type, payload, is_read, created_at

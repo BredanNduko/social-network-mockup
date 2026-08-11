@@ -1,0 +1,1 @@
+-- Person2: rollback for 000003_create_followers_table

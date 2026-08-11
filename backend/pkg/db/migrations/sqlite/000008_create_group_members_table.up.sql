@@ -1,0 +1,1 @@
+-- Person3: group_members: group_id, user_id, role

@@ -1,0 +1,1 @@
+-- Person3: messages (private chat): id, sender_id, recipient_id, content, created_at

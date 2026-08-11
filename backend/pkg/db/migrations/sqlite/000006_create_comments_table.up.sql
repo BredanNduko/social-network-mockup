@@ -1,0 +1,1 @@
+-- Person2: comments: id, post_id, author_id, content, image_path, created_at

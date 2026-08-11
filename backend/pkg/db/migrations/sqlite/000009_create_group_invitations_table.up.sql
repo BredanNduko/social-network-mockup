@@ -1,0 +1,1 @@
+-- Person3: group_invitations: group_id, invited_by, invited_user_id, status

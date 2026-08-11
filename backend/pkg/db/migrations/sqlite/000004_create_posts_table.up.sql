@@ -1,0 +1,1 @@
+-- Person2: posts: id, author_id, content, image_path, privacy, created_at

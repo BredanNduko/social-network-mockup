@@ -1,0 +1,1 @@
+-- Person3: group_messages: group_id, sender_id, content, created_at

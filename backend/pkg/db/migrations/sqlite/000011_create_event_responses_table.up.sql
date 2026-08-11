@@ -1,0 +1,1 @@
+-- Person3: event_responses: event_id, user_id, response (going/not_going)

@@ -1,0 +1,1 @@
+-- Person1: sessions: session_token PK, user_id FK, expires_at

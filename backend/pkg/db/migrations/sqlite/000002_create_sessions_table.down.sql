@@ -1,0 +1,1 @@
+-- Person1: rollback for 000002_create_sessions_table

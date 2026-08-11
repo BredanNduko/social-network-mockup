@@ -1,0 +1,1 @@
+-- Person2: rollback for 000006_create_comments_table

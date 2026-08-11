@@ -1,0 +1,1 @@
+-- Person1: users: id, email, password_hash, first_name, last_name, dob, avatar_path, nickname, about_me, is_public, created_at

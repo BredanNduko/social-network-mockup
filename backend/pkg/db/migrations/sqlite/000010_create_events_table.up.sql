@@ -1,0 +1,1 @@
+-- Person3: events: id, group_id, title, description, event_time, created_by
