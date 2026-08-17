@@ -1,1 +1,34 @@
-// Person4: single post + mounts CommentSection
+import { useState } from 'react';
+import CommentSection from './CommentSection';
+
+const PRIVACY_LABELS = {
+  public: 'Public',
+  almost_private: 'Followers only',
+  private: 'Specific followers',
+};
+
+export default function PostCard({ post }) {
+  const [showComments, setShowComments] = useState(false);
+
+  return (
+    <article>
+      <header>
+        <strong>
+          {post.author.first_name} {post.author.last_name}
+        </strong>
+        <span>{PRIVACY_LABELS[post.privacy] || post.privacy}</span>
+      </header>
+
+      <p>{post.content}</p>
+      {post.image_path && <img src={post.image_path} alt="Post attachment" width={400} />}
+
+      <footer>
+        <button onClick={() => setShowComments((s) => !s)}>
+          {showComments ? 'Hide comments' : 'Show comments'}
+        </button>
+      </footer>
+
+      {showComments && <CommentSection postId={post.id} />}
+    </article>
+  );
+}
