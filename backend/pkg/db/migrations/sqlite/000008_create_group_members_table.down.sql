@@ -1,1 +1,2 @@
--- Person3: rollback for 000008_create_group_members_table
+DROP INDEX IF EXISTS idx_group_members_user_id;
+DROP TABLE IF EXISTS group_members;

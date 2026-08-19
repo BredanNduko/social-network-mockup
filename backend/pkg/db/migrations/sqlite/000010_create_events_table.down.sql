@@ -1,1 +1,3 @@
--- Person3: rollback for 000010_create_events_table
+DROP INDEX IF EXISTS idx_events_event_time;
+DROP INDEX IF EXISTS idx_events_group_id;
+DROP TABLE IF EXISTS events;
