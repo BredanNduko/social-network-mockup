@@ -1,1 +1,28 @@
-// Person3: Group struct matching 000007/000008/000009_*
+package models
+
+import "time"
+
+type Group struct {
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	CreatorID   string    `json:"creator_id"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type GroupMember struct {
+	GroupID  string    `json:"group_id"`
+	UserID   string    `json:"user_id"`
+	Role     string    `json:"role"`
+	JoinedAt time.Time `json:"joined_at"`
+}
+
+type GroupInvitation struct {
+	ID            string    `json:"id"`
+	GroupID       string    `json:"group_id"`
+	InvitedBy     string    `json:"invited_by"`
+	InvitedUserID string    `json:"invited_user_id"`
+	Type          string    `json:"type"`
+	Status        string    `json:"status"`
+	CreatedAt     time.Time `json:"created_at"`
+}
