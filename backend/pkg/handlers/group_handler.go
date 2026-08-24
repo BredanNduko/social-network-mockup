@@ -1,1 +1,452 @@
-// Person3: create group, browse, invite, join-request, accept/decline both flows
+package handlers
+
+import (
+	"database/sql"
+	"net/http"
+	"strings"
+	"time"
+
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/auth"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
+)
+
+type GroupHandler struct {
+	DB            *sql.DB
+	Notifications *NotificationHandler
+}
+
+func NewGroupHandler(db *sql.DB, notifications *NotificationHandler) *GroupHandler {
+	return &GroupHandler{DB: db, Notifications: notifications}
+}
+
+type createGroupRequest struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+type groupInviteRequest struct {
+	UserID string `json:"user_id"`
+}
+
+type invitationDecisionRequest struct {
+	Action string `json:"action"`
+}
+
+func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	var req createGroupRequest
+	if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.Title = strings.TrimSpace(req.Title)
+	req.Description = strings.TrimSpace(req.Description)
+	if req.Title == "" || req.Description == "" {
+		person3Error(w, http.StatusBadRequest, "title and description are required")
+		return
+	}
+	if len([]rune(req.Title)) > 150 || len([]rune(req.Description)) > 2000 {
+		person3Error(w, http.StatusBadRequest, "title or description is too long")
+		return
+	}
+
+	id, err := newPerson3ID()
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to generate group id")
+		return
+	}
+	now := time.Now().UTC()
+	tx, err := h.DB.Begin()
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to start transaction")
+		return
+	}
+	defer tx.Rollback()
+
+	if _, err = tx.Exec(`
+		INSERT INTO groups (id, title, description, creator_id, created_at)
+		VALUES (?, ?, ?, ?, ?)
+	`, id, req.Title, req.Description, user.ID, now); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to create group")
+		return
+	}
+	if _, err = tx.Exec(`
+		INSERT INTO group_members (group_id, user_id, role, joined_at)
+		VALUES (?, ?, 'creator', ?)
+	`, id, user.ID, now); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to create group membership")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to commit group")
+		return
+	}
+
+	person3JSON(w, http.StatusCreated, models.Group{
+		ID: id, Title: req.Title, Description: req.Description,
+		CreatorID: user.ID, CreatedAt: now,
+	})
+}
+
+func (h *GroupHandler) List(w http.ResponseWriter, r *http.Request) {
+	if _, err := auth.GetUserFromRequest(r); err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+
+	var rows *sql.Rows
+	var err error
+	if q == "" {
+		rows, err = h.DB.Query(`
+			SELECT id, title, description, creator_id, created_at
+			FROM groups ORDER BY created_at DESC
+		`)
+	} else {
+		like := "%" + q + "%"
+		rows, err = h.DB.Query(`
+			SELECT id, title, description, creator_id, created_at
+			FROM groups
+			WHERE title LIKE ? OR description LIKE ?
+			ORDER BY created_at DESC
+		`, like, like)
+	}
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load groups")
+		return
+	}
+	defer rows.Close()
+
+	groups := make([]models.Group, 0)
+	for rows.Next() {
+		var g models.Group
+		if err := rows.Scan(&g.ID, &g.Title, &g.Description, &g.CreatorID, &g.CreatedAt); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to read groups")
+			return
+		}
+		groups = append(groups, g)
+	}
+	if err := rows.Err(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to read groups")
+		return
+	}
+	person3JSON(w, http.StatusOK, map[string]any{"groups": groups})
+}
+
+func (h *GroupHandler) Get(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := person3PathID(r.URL.Path, "/groups/")
+	if err != nil {
+		person3Error(w, http.StatusBadRequest, "group id is required")
+		return
+	}
+
+	var g models.Group
+	err = h.DB.QueryRow(`
+		SELECT id, title, description, creator_id, created_at
+		FROM groups WHERE id = ?
+	`, id).Scan(&g.ID, &g.Title, &g.Description, &g.CreatorID, &g.CreatedAt)
+	if err == sql.ErrNoRows {
+		person3Error(w, http.StatusNotFound, "group not found")
+		return
+	}
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load group")
+		return
+	}
+	var count int
+	if err := h.DB.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id = ?`, id).Scan(&count); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to count group members")
+		return
+	}
+	var member bool
+	if err := h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, id, user.ID).Scan(&member); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to check membership")
+		return
+	}
+	person3JSON(w, http.StatusOK, map[string]any{
+		"group": g, "member_count": count, "is_member": member,
+	})
+}
+
+func (h *GroupHandler) Members(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id, err := person3PathID(r.URL.Path, "/groups/")
+	if err != nil {
+		person3Error(w, http.StatusBadRequest, "group id is required")
+		return
+	}
+	if !h.isMember(id, user.ID) {
+		person3Error(w, http.StatusForbidden, "group membership required")
+		return
+	}
+
+	rows, err := h.DB.Query(`
+		SELECT user_id, role, joined_at
+		FROM group_members
+		WHERE group_id = ?
+		ORDER BY joined_at ASC
+	`, id)
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load group members")
+		return
+	}
+	defer rows.Close()
+
+	members := make([]models.GroupMember, 0)
+	for rows.Next() {
+		var m models.GroupMember
+		m.GroupID = id
+		if err := rows.Scan(&m.UserID, &m.Role, &m.JoinedAt); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to read group members")
+			return
+		}
+		members = append(members, m)
+	}
+	person3JSON(w, http.StatusOK, map[string]any{"members": members})
+}
+
+func (h *GroupHandler) Invite(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/groups/"), "/invite")
+	id = strings.Trim(id, "/")
+	if id == "" {
+		person3Error(w, http.StatusBadRequest, "group id is required")
+		return
+	}
+	if !h.isMember(id, user.ID) {
+		person3Error(w, http.StatusForbidden, "only group members can invite users")
+		return
+	}
+	var req groupInviteRequest
+	if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.UserID = strings.TrimSpace(req.UserID)
+	if req.UserID == "" || req.UserID == user.ID {
+		person3Error(w, http.StatusBadRequest, "valid user_id is required")
+		return
+	}
+	if !h.userExists(req.UserID) {
+		person3Error(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if h.isMember(id, req.UserID) {
+		person3Error(w, http.StatusConflict, "user is already a member")
+		return
+	}
+
+	invID, err := newPerson3ID()
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to generate invitation id")
+		return
+	}
+	_, err = h.DB.Exec(`
+		INSERT INTO group_invitations
+		(id, group_id, invited_by, invited_user_id, type, status, created_at)
+		VALUES (?, ?, ?, ?, 'invite', 'pending', ?)
+	`, invID, id, user.ID, req.UserID, time.Now().UTC())
+	if err != nil {
+		person3Error(w, http.StatusConflict, "a pending invitation already exists")
+		return
+	}
+	if h.Notifications != nil {
+		_ = h.Notifications.CreateNotification(req.UserID, "group_invitation", map[string]string{
+			"group_id": id, "invited_by": user.ID, "invitation_id": invID,
+		})
+	}
+	person3JSON(w, http.StatusCreated, models.GroupInvitation{
+		ID: invID, GroupID: id, InvitedBy: user.ID, InvitedUserID: req.UserID,
+		Type: "invite", Status: "pending",
+	})
+}
+
+func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/groups/"), "/join")
+	id = strings.Trim(id, "/")
+	if id == "" || !h.groupExists(id) {
+		person3Error(w, http.StatusNotFound, "group not found")
+		return
+	}
+	if h.isMember(id, user.ID) {
+		person3Error(w, http.StatusConflict, "you are already a member")
+		return
+	}
+	requestID, err := newPerson3ID()
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to generate request id")
+		return
+	}
+	_, err = h.DB.Exec(`
+		INSERT INTO group_invitations
+		(id, group_id, invited_by, invited_user_id, type, status, created_at)
+		VALUES (?, ?, ?, ?, 'join_request', 'pending', ?)
+	`, requestID, id, user.ID, user.ID, time.Now().UTC())
+	if err != nil {
+		person3Error(w, http.StatusConflict, "a pending join request already exists")
+		return
+	}
+	var creatorID string
+	if err := h.DB.QueryRow(`SELECT creator_id FROM groups WHERE id = ?`, id).Scan(&creatorID); err == nil && h.Notifications != nil {
+		_ = h.Notifications.CreateNotification(creatorID, "group_join_request", map[string]string{
+			"group_id": id, "requested_by": user.ID, "request_id": requestID,
+		})
+	}
+	person3JSON(w, http.StatusCreated, map[string]string{"request_id": requestID, "status": "pending"})
+}
+
+func (h *GroupHandler) DecideInvitation(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	invitationID, err := person3PathID(r.URL.Path, "/group-invitations/")
+	if err != nil {
+		person3Error(w, http.StatusBadRequest, "invitation id is required")
+		return
+	}
+	var req invitationDecisionRequest
+	if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.Action = strings.ToLower(strings.TrimSpace(req.Action))
+	if req.Action != "accept" && req.Action != "decline" {
+		person3Error(w, http.StatusBadRequest, "action must be accept or decline")
+		return
+	}
+
+	var inv models.GroupInvitation
+	err = h.DB.QueryRow(`
+		SELECT id, group_id, invited_by, invited_user_id, type, status, created_at
+		FROM group_invitations WHERE id = ? AND status = 'pending'
+	`, invitationID).Scan(&inv.ID, &inv.GroupID, &inv.InvitedBy, &inv.InvitedUserID, &inv.Type, &inv.Status, &inv.CreatedAt)
+	if err == sql.ErrNoRows {
+		person3Error(w, http.StatusNotFound, "pending invitation/request not found")
+		return
+	}
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load invitation")
+		return
+	}
+
+	var authorized bool
+	if inv.Type == "invite" {
+		authorized = inv.InvitedUserID == user.ID
+	} else {
+		authorized = h.isCreator(inv.GroupID, user.ID)
+	}
+	if !authorized {
+		person3Error(w, http.StatusForbidden, "you cannot decide this invitation or request")
+		return
+	}
+
+	status := "declined"
+	if req.Action == "accept" {
+		status = "accepted"
+	}
+	tx, err := h.DB.Begin()
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to start transaction")
+		return
+	}
+	defer tx.Rollback()
+
+	if status == "accepted" {
+		if _, err = tx.Exec(`
+			INSERT OR IGNORE INTO group_members (group_id, user_id, role, joined_at)
+			VALUES (?, ?, 'member', ?)
+		`, inv.GroupID, inv.InvitedUserID, time.Now().UTC()); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to add group member")
+			return
+		}
+	}
+	if _, err = tx.Exec(`UPDATE group_invitations SET status = ? WHERE id = ?`, status, inv.ID); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to update invitation")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to commit invitation decision")
+		return
+	}
+
+	if inv.Type == "join_request" && h.Notifications != nil {
+		typeName := "group_join_request_declined"
+		if status == "accepted" {
+			typeName = "group_join_request_accepted"
+		}
+		_ = h.Notifications.CreateNotification(inv.InvitedUserID, typeName, map[string]string{
+			"group_id": inv.GroupID, "request_id": inv.ID,
+		})
+	}
+	person3JSON(w, http.StatusOK, map[string]string{"status": status})
+}
+
+func (h *GroupHandler) Invitations(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	rows, err := h.DB.Query(`
+		SELECT id, group_id, invited_by, invited_user_id, type, status, created_at
+		FROM group_invitations
+		WHERE status = 'pending' AND (invited_user_id = ? OR invited_by = ?)
+		ORDER BY created_at DESC
+	`, user.ID, user.ID)
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load invitations")
+		return
+	}
+	defer rows.Close()
+	items := make([]models.GroupInvitation, 0)
+	for rows.Next() {
+		var inv models.GroupInvitation
+		if err := rows.Scan(&inv.ID, &inv.GroupID, &inv.InvitedBy, &inv.InvitedUserID, &inv.Type, &inv.Status, &inv.CreatedAt); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to read invitations")
+			return
+		}
+		items = append(items, inv)
+	}
+	person3JSON(w, http.StatusOK, map[string]any{"invitations": items})
+}
+
+func (h *GroupHandler) groupExists(id string) bool {
+	var exists bool
+	return h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM groups WHERE id = ?)`, id).Scan(&exists) == nil && exists
+}
+func (h *GroupHandler) userExists(id string) bool {
+	var exists bool
+	return h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM users WHERE id = ?)`, id).Scan(&exists) == nil && exists
+}
+func (h *GroupHandler) isMember(groupID, userID string) bool {
+	var exists bool
+	return h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, groupID, userID).Scan(&exists) == nil && exists
+}
+func (h *GroupHandler) isCreator(groupID, userID string) bool {
+	var exists bool
+	return h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM groups WHERE id = ? AND creator_id = ?)`, groupID, userID).Scan(&exists) == nil && exists
+}
