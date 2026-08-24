@@ -81,4 +81,3 @@ type userContextKey struct{}
 func WithUser(r *http.Request, user *models.User) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), userContextKey{}, user))
 }
-
