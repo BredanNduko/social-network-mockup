@@ -1,4 +1,3 @@
-version: "3.9"
 services:
   backend:
     build: ./backend
@@ -6,9 +5,24 @@ services:
       - "8080:8080"
     volumes:
       - ./backend/uploads:/app/uploads
+      - social-network-db:/app/data
+    environment:
+      PORT: 8080
+      DB_PATH: /app/data/social_network.db
+      SESSION_SECRET: ${SESSION_SECRET:-change-me-in-production}
+    networks:
+      - social-network
   frontend:
     build: ./frontend
     ports:
       - "3000:3000"
     depends_on:
       - backend
+    networks:
+      - social-network
+
+volumes:
+  social-network-db:
+
+networks:
+  social-network:
