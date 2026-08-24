@@ -1,1 +1,1 @@
--- Person1: rollback for 000001_create_users_table
+DROP TABLE IF EXISTS users;

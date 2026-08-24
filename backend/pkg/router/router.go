@@ -1,1 +1,54 @@
-// Person1: register every route from every handler package
+package router
+
+import (
+	"database/sql"
+	"net/http"
+
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/auth"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/handlers"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/middleware"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/utils"
+	ws "learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/websocket"
+)
+
+func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
+	mux := http.NewServeMux()
+	authHandler := handlers.NewAuthHandler(db, sessions)
+	mux.HandleFunc("POST /api/register", authHandler.Register)
+	mux.HandleFunc("POST /api/login", authHandler.Login)
+	mux.HandleFunc("POST /api/logout", authHandler.Logout)
+	mux.HandleFunc("GET /api/profile/me", func(w http.ResponseWriter, r *http.Request) {
+		user, err := auth.GetUserFromRequest(r)
+		if err != nil {
+			utils.Error(w, http.StatusUnauthorized, "unauthorized", err.Error())
+			return
+		}
+		utils.JSON(w, http.StatusOK, map[string]any{"data": user})
+	})
+
+	notifications := handlers.NewNotificationHandler(db)
+	mux.HandleFunc("GET /api/notifications", notifications.List)
+	mux.HandleFunc("PATCH /api/notifications/{id}/read", notifications.MarkRead)
+	mux.HandleFunc("PATCH /api/notifications/read-all", notifications.MarkAllRead)
+
+	groups := handlers.NewGroupHandler(db, notifications)
+	mux.HandleFunc("POST /api/groups", groups.Create)
+	mux.HandleFunc("GET /api/groups", groups.List)
+	mux.HandleFunc("GET /api/groups/{id}", groups.Get)
+	mux.HandleFunc("GET /api/groups/{id}/members", groups.Members)
+	mux.HandleFunc("POST /api/groups/{id}/invite", groups.Invite)
+	mux.HandleFunc("POST /api/groups/{id}/join", groups.RequestJoin)
+	mux.HandleFunc("PATCH /api/groups/invitations/{id}", groups.DecideInvitation)
+	mux.HandleFunc("GET /api/groups/invitations", groups.Invitations)
+
+	chat := handlers.NewChatHandler(db)
+	mux.HandleFunc("GET /api/chat/private/{id}", chat.PrivateHistory)
+	mux.HandleFunc("POST /api/chat/private", chat.SendPrivate)
+	mux.HandleFunc("GET /api/chat/groups/{id}", chat.GroupHistory)
+	mux.HandleFunc("POST /api/chat/groups/{id}", chat.SendGroup)
+
+	hub := ws.NewHub()
+	mux.Handle("/ws", ws.NewHandler(db, hub))
+	protected := middleware.RequireAuth(sessions, mux)
+	return middleware.LoggingAndCORS(protected)
+}
