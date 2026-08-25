@@ -19,10 +19,10 @@ function Layout({ children }) {
     <>
       <Navbar />
 
-      <div className="flex">
+      <div className="flex min-h-[calc(100vh-5rem)]">
         <Sidebar />
 
-        <main className="flex-1">
+        <main className="flex flex-1 items-center justify-center p-6">
           {children}
         </main>
       </div>

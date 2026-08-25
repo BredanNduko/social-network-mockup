@@ -13,7 +13,7 @@ export default function Navbar() {
 
   return (
     <nav>
-      <Link href="/">social-network</Link>
+      <Link href="/">Lumina-socials</Link>
       {isAuthenticated ? (
         <div>
           {/* Mount <NotificationBell /> here once notifications work exists */}
