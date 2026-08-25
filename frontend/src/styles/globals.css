@@ -22,3 +22,22 @@ button {
   font-family: inherit;
   cursor: pointer;
 }
+
+.form-label {
+  @apply text-sm font-medium text-gray-700;
+}
+
+.form-input {
+  @apply mt-1 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-900 outline-none transition;
+  @apply focus:border-yellow-400 focus:ring-2 focus:ring-yellow-100;
+}
+
+.form-button {
+  @apply w-full rounded-lg bg-yellow-400 px-5 py-3 font-semibold text-gray-900 transition;
+  @apply hover:bg-yellow-500 focus:outline-none focus:ring-2 focus:ring-yellow-300 focus:ring-offset-2;
+  @apply disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+.form-error {
+  @apply rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600;
+}

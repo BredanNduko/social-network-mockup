@@ -3,7 +3,7 @@ import RegisterForm from '../components/auth/RegisterForm';
 
 export default function RegisterPage() {
   return (
-    <div className="bg-[#facc15]">
+    <div >
       <h1>Create an account</h1>
       <RegisterForm />
       <p>

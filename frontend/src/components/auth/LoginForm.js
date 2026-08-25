@@ -35,29 +35,31 @@ export default function LoginForm() {
   return (
     <form onSubmit={handleSubmit}>
       <div>
-        <label htmlFor="email">Email</label>
+        <label htmlFor="email" className="form-label">Email</label>
         <input
           id="email"
           name="email"
           type="email"
           value={form.email}
+          className="form-input"
           onChange={handleChange}
           required
         />
       </div>
       <div>
-        <label htmlFor="password">Password</label>
+        <label htmlFor="password" className="form-label">Password</label>
         <input
           id="password"
           name="password"
           type="password"
           value={form.password}
           onChange={handleChange}
+          className="form-input"
           required
         />
       </div>
       {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={submitting}>
+      <button type="submit" className="form-button" disabled={submitting}>
         {submitting ? 'Logging in...' : 'Log in'}
       </button>
     </form>

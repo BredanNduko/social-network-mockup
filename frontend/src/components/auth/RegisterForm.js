@@ -57,46 +57,47 @@ export default function RegisterForm() {
   return (
     <form onSubmit={handleSubmit}>
       <div>
-        <label htmlFor="email">Email</label>
-        <input id="email" name="email" type="email" value={form.email} onChange={handleChange} required />
+        <label htmlFor="email" className="form-label">Email</label>
+        <input id="email" name="email" type="email" className="form-input" value={form.email} onChange={handleChange} required />
       </div>
       <div>
-        <label htmlFor="password">Password</label>
-        <input id="password" name="password" type="password" value={form.password} onChange={handleChange} required />
+        <label htmlFor="password" className="form-label">Password</label>
+        <input id="password" name="password" className="form-input" type="password" value={form.password} onChange={handleChange} required />
       </div>
       <div>
-        <label htmlFor="first_name">First Name</label>
-        <input id="first_name" name="first_name" value={form.first_name} onChange={handleChange} required />
+        <label htmlFor="first_name" className="form-label">First Name</label>
+        <input id="first_name" name="first_name" className='form-input' value={form.first_name} onChange={handleChange} required />
       </div>
       <div>
-        <label htmlFor="last_name">Last Name</label>
-        <input id="last_name" name="last_name" value={form.last_name} onChange={handleChange} required />
+        <label htmlFor="last_name" className="form-label">Last Name</label>
+        <input id="last_name" name="last_name" className="form-input" value={form.last_name} onChange={handleChange} required />
       </div>
       <div>
-        <label htmlFor="date_of_birth">Date of Birth</label>
+        <label htmlFor="date_of_birth" className="form-label">Date of Birth</label>
         <input
           id="date_of_birth"
           name="date_of_birth"
           type="date"
+          className="form-input"
           value={form.date_of_birth}
           onChange={handleChange}
           required
         />
       </div>
       <div>
-        <label htmlFor="avatar">Avatar (optional)</label>
-        <input id="avatar" name="avatar" type="file" accept="image/jpeg,image/png,image/gif" onChange={handleAvatarChange} />
+        <label htmlFor="avatar"className="form-label">Avatar (optional)</label>
+        <input id="avatar" name="avatar" className="form-input" type="file" accept="image/jpeg,image/png,image/gif" onChange={handleAvatarChange} />
       </div>
       <div>
-        <label htmlFor="nickname">Nickname (optional)</label>
-        <input id="nickname" name="nickname" value={form.nickname} onChange={handleChange} />
+        <label htmlFor="nickname" className="form-label">Nickname (optional)</label>
+        <input id="nickname" className="form-input" name="nickname" value={form.nickname} onChange={handleChange} />
       </div>
       <div>
-        <label htmlFor="about_me">About Me (optional)</label>
-        <textarea id="about_me" name="about_me" value={form.about_me} onChange={handleChange} />
+        <label htmlFor="about_me" className="form-label">About Me (optional)</label>
+        <textarea id="about_me" className="form-input" rows={4} name="about_me" value={form.about_me} onChange={handleChange} />
       </div>
       {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={submitting}>
+      <button className="form-button" type="submit" disabled={submitting}>
         {submitting ? 'Creating account...' : 'Register'}
       </button>
     </form>
