@@ -106,7 +106,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var hash string
 	var user models.User
 	var public int
-	err := h.DB.QueryRow(`SELECT id,email,password_hash,first_name,last_name,dob,avatar_path,nickname,about_me,is_public,created_at FROM users WHERE email = ?`, strings.ToLower(strings.TrimSpace(input.Email))).Scan(&user.ID, &user.Email, &hash, &user.FirstName, &user.LastName, &user.DateOfBirth, &user.AvatarPath, &user.Nickname, &user.AboutMe, &public, &user.CreatedAt)
+	err := h.DB.QueryRow(`SELECT id,email,password_hash,first_name,last_name,dob,COALESCE(avatar_path, ''),COALESCE(nickname, ''),COALESCE(about_me, ''),is_public,created_at FROM users WHERE email = ?`, strings.ToLower(strings.TrimSpace(input.Email))).Scan(&user.ID, &user.Email, &hash, &user.FirstName, &user.LastName, &user.DateOfBirth, &user.AvatarPath, &user.Nickname, &user.AboutMe, &public, &user.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) || auth.ComparePassword(hash, input.Password) != nil {
 		utils.Error(w, http.StatusUnauthorized, "invalid_credentials", "invalid email or password")
 		return

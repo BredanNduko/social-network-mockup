@@ -12,7 +12,7 @@ export default function CommentSection({ postId }) {
     setLoading(true);
     try {
       const res = await api.get(`/api/posts/${postId}/comments`);
-      setComments(res.data);
+      setComments(res.comments || res.data || res || []);
     } finally {
       setLoading(false);
     }
@@ -50,7 +50,8 @@ export default function CommentSection({ postId }) {
           {comments.map((c) => (
             <li key={c.id}>
               <strong>
-                {c.author.first_name} {c.author.last_name}
+                {c.author?.first_name || `User ${c.author_id}`}
+                {c.author?.last_name ? ` ${c.author.last_name}` : ''}
               </strong>
               <p>{c.content}</p>
               {c.image_path && <img src={c.image_path} alt="Comment attachment" width={200} />}

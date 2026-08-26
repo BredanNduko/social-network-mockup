@@ -47,7 +47,7 @@ func (s *SessionManager) UserFromRequest(r *http.Request) (*models.User, error) 
 	var user models.User
 	var public int
 	var dateOfBirth string
-	err = s.DB.QueryRow(`SELECT u.id, u.email, u.first_name, u.last_name, u.dob, u.avatar_path, u.nickname, u.about_me, u.is_public, u.created_at
+	err = s.DB.QueryRow(`SELECT u.id, u.email, u.first_name, u.last_name, u.dob, COALESCE(u.avatar_path, ''), COALESCE(u.nickname, ''), COALESCE(u.about_me, ''), u.is_public, u.created_at
 		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.session_token = ? AND s.expires_at > ?`, cookie.Value, time.Now().UTC()).Scan(
 		&user.ID, &user.Email, &user.FirstName, &user.LastName, &dateOfBirth, &user.AvatarPath, &user.Nickname, &user.AboutMe, &public, &user.CreatedAt)
 	if err != nil {

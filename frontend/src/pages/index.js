@@ -15,7 +15,7 @@ export default function FeedPage() {
     setLoading(true);
     try {
       const res = await api.get('/api/feed');
-      setPosts(res.data);
+      setPosts(res.posts || res.data || res || []);
     } finally {
       setLoading(false);
     }

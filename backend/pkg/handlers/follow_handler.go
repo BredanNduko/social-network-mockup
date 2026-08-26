@@ -50,10 +50,10 @@ func (h *FollowHandler) Follow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var isPrivate bool
+	var isPublic bool
 	err = h.DB.QueryRowContext(r.Context(),
-		`SELECT is_private FROM users WHERE id = ?`, followeeID,
-	).Scan(&isPrivate)
+		`SELECT is_public FROM users WHERE id = ?`, followeeID,
+	).Scan(&isPublic)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		httpError(w, http.StatusNotFound, "user not found")
@@ -64,7 +64,7 @@ func (h *FollowHandler) Follow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := models.FollowStatusAccepted
-	if isPrivate {
+	if !isPublic {
 		status = models.FollowStatusPending
 	}
 

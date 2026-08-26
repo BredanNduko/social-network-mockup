@@ -27,7 +27,7 @@ func (h *UserHandler) Search(w http.ResponseWriter, r *http.Request) {
 	}
 	like := "%" + query + "%"
 	rows, err := h.DB.Query(`
-		SELECT id, username, first_name, last_name, COALESCE(avatar_path, ''), is_private
+		SELECT id, COALESCE(nickname, ''), first_name, last_name, COALESCE(avatar_path, ''), is_public
 		FROM users
 		WHERE username LIKE ? OR first_name LIKE ? OR last_name LIKE ?
 		ORDER BY first_name, last_name
@@ -40,10 +40,11 @@ func (h *UserHandler) Search(w http.ResponseWriter, r *http.Request) {
 	users := make([]models.PublicProfile, 0)
 	for rows.Next() {
 		var user models.PublicProfile
-		if err := rows.Scan(&user.ID, &user.Username, &user.FirstName, &user.LastName, &user.AvatarPath, &user.IsPrivate); err != nil {
+		if err := rows.Scan(&user.ID, &user.Nickname, &user.FirstName, &user.LastName, &user.AvatarPath, &user.IsPublic); err != nil {
 			person3Error(w, http.StatusInternalServerError, "failed to read users")
 			return
 		}
+		user.IsPrivate = !user.IsPublic
 		users = append(users, user)
 	}
 	person3JSON(w, http.StatusOK, map[string]any{"users": users})
@@ -83,7 +84,12 @@ func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 
 	isOwner := viewerID != 0 && viewerID == user.ID
 	if isOwner || !user.IsPrivate {
-		writeJSON(w, http.StatusOK, user.ToFullProfile())
+		profile, err := h.fullProfile(r, user)
+		if err != nil {
+			httpError(w, http.StatusInternalServerError, "failed to load profile activity")
+			return
+		}
+		writeJSON(w, http.StatusOK, profile)
 		return
 	}
 
@@ -93,7 +99,12 @@ func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if accepted {
-		writeJSON(w, http.StatusOK, user.ToFullProfile())
+		profile, err := h.fullProfile(r, user)
+		if err != nil {
+			httpError(w, http.StatusInternalServerError, "failed to load profile activity")
+			return
+		}
+		writeJSON(w, http.StatusOK, profile)
 		return
 	}
 
@@ -125,41 +136,105 @@ func (h *UserHandler) UpdateVisibility(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		IsPrivate bool `json:"is_private"`
+		IsPublic *bool `json:"is_public"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
+	if body.IsPublic == nil {
+		httpError(w, http.StatusBadRequest, "is_public is required")
+		return
+	}
 	_, err := h.DB.ExecContext(r.Context(),
-		`UPDATE users SET is_private = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-		body.IsPrivate, userID,
+		`UPDATE users SET is_public = ? WHERE id = ?`,
+		*body.IsPublic, userID,
 	)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "failed to update visibility")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]bool{"is_private": body.IsPrivate})
+	writeJSON(w, http.StatusOK, map[string]bool{"is_public": *body.IsPublic})
 }
 
 func getUserByID(ctx context.Context, db *sql.DB, id int64) (*models.User, error) {
 	var u models.User
 	err := db.QueryRowContext(ctx, `
-		SELECT id, email, username, first_name, last_name, date_of_birth,
-		       COALESCE(avatar_path, ''), COALESCE(about_me, ''), is_private,
-		       created_at, updated_at
+		SELECT id, email, COALESCE(nickname, ''), first_name, last_name, dob,
+		       COALESCE(avatar_path, ''), COALESCE(about_me, ''), is_public,
+		       created_at
 		  FROM users
 		 WHERE id = ?`, id,
 	).Scan(
-		&u.ID, &u.Email, &u.Username, &u.FirstName, &u.LastName, &u.DateOfBirth,
-		&u.AvatarPath, &u.AboutMe, &u.IsPrivate, &u.CreatedAt, &u.UpdatedAt,
+		&u.ID, &u.Email, &u.Nickname, &u.FirstName, &u.LastName, &u.DateOfBirth,
+		&u.AvatarPath, &u.AboutMe, &u.IsPublic, &u.CreatedAt,
 	)
 	if err != nil {
+		u.IsPrivate = !u.IsPublic
 		return nil, err
 	}
+	u.IsPrivate = !u.IsPublic
 	return &u, nil
+}
+
+func (h *UserHandler) fullProfile(r *http.Request, user *models.User) (models.FullProfile, error) {
+	profile := user.ToFullProfile()
+	profile.Followers = make([]models.PublicProfile, 0)
+	profile.Following = make([]models.PublicProfile, 0)
+	profile.Posts = make([]models.Post, 0)
+	rows, err := h.DB.QueryContext(r.Context(), `
+		SELECT u.id, COALESCE(u.nickname, ''), u.first_name, u.last_name,
+		       COALESCE(u.avatar_path, ''), u.is_public
+		FROM users u JOIN followers f ON f.follower_id = u.id
+		WHERE f.followee_id = ? AND f.status = 'accepted'
+		ORDER BY u.first_name, u.last_name`, user.ID)
+	if err != nil {
+		return profile, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var follower models.PublicProfile
+		if err := rows.Scan(&follower.ID, &follower.Nickname, &follower.FirstName, &follower.LastName, &follower.AvatarPath, &follower.IsPublic); err != nil {
+			return profile, err
+		}
+		follower.IsPrivate = !follower.IsPublic
+		profile.Followers = append(profile.Followers, follower)
+	}
+	rows.Close()
+	rows, err = h.DB.QueryContext(r.Context(), `
+		SELECT u.id, COALESCE(u.nickname, ''), u.first_name, u.last_name,
+		       COALESCE(u.avatar_path, ''), u.is_public
+		FROM users u JOIN followers f ON f.followee_id = u.id
+		WHERE f.follower_id = ? AND f.status = 'accepted'
+		ORDER BY u.first_name, u.last_name`, user.ID)
+	if err != nil {
+		return profile, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var following models.PublicProfile
+		if err := rows.Scan(&following.ID, &following.Nickname, &following.FirstName, &following.LastName, &following.AvatarPath, &following.IsPublic); err != nil {
+			return profile, err
+		}
+		following.IsPrivate = !following.IsPublic
+		profile.Following = append(profile.Following, following)
+	}
+	rows.Close()
+	rows, err = h.DB.QueryContext(r.Context(), `SELECT id, author_id, content, COALESCE(image_path, ''), privacy, created_at FROM posts WHERE author_id = ? ORDER BY created_at DESC`, user.ID)
+	if err != nil {
+		return profile, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var post models.Post
+		if err := rows.Scan(&post.ID, &post.AuthorID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt); err != nil {
+			return profile, err
+		}
+		profile.Posts = append(profile.Posts, post)
+	}
+	return profile, rows.Err()
 }
 
 // isAcceptedFollower reports whether followerID has an accepted follow of

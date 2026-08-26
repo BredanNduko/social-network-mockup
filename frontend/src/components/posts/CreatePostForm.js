@@ -36,13 +36,13 @@ export default function CreatePostForm({ followers = [], onPostCreated, groupId 
     } else {
       formData.append('privacy', privacy);
       if (privacy === 'private') {
-        allowedUsers.forEach((id) => formData.append('allowed_user_ids', id));
+        allowedUsers.forEach((id) => formData.append('audience', id));
       }
     }
 
     try {
       const res = await api.post('/api/posts', formData);
-      onPostCreated(res.data);
+      onPostCreated(res.data || res);
       setContent('');
       setImage(null);
       setPrivacy('public');

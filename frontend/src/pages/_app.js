@@ -2,6 +2,8 @@ import '../styles/globals.css';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import Navbar from '../components/layout/Navbar';
 import Sidebar from '../components/layout/Sidebar';
+import { SocketProvider } from '../context/SocketContext';
+import { NotificationProvider } from '../context/NotificationContext';
 
 function Layout({ children }) {
   const { loading } = useAuth();
@@ -21,9 +23,11 @@ function Layout({ children }) {
 export default function App({ Component, pageProps }) {
   return (
     <AuthProvider>
-      <Layout>
-        <Component {...pageProps} />
-      </Layout>
+      <SocketProvider>
+        <NotificationProvider>
+          <Layout><Component {...pageProps} /></Layout>
+        </NotificationProvider>
+      </SocketProvider>
     </AuthProvider>
   );
 }

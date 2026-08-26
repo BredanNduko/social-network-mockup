@@ -20,7 +20,8 @@ func NewChatHandler(db *sql.DB) *ChatHandler {
 }
 
 type sendChatMessageRequest struct {
-	Content string `json:"content"`
+	RecipientID string `json:"recipient_id"`
+	Content     string `json:"content"`
 }
 
 func chatUserID(id int64) string { return fmt.Sprint(id) }
@@ -32,7 +33,7 @@ func (h *ChatHandler) PrivateHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chatUserID(user.ID)
-	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/private/"), "/messages")
+	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/chat/private/"), "/messages")
 	otherID = strings.Trim(otherID, "/")
 	if otherID == "" || otherID == userID {
 		person3Error(w, http.StatusBadRequest, "valid recipient id is required")
@@ -74,19 +75,22 @@ func (h *ChatHandler) SendPrivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chatUserID(user.ID)
-	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/private/"), "/messages")
+	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/chat/private/"), "/messages")
 	otherID = strings.Trim(otherID, "/")
+	var req sendChatMessageRequest
+	if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if otherID == "" {
+		otherID = strings.TrimSpace(req.RecipientID)
+	}
 	if otherID == "" || otherID == userID {
 		person3Error(w, http.StatusBadRequest, "valid recipient id is required")
 		return
 	}
 	if !h.canPrivateChat(userID, otherID) {
 		person3Error(w, http.StatusForbidden, "private chat requires one user to follow the other")
-		return
-	}
-	var req sendChatMessageRequest
-	if err := person3DecodeJSON(r, &req); err != nil {
-		person3Error(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	req.Content = strings.TrimSpace(req.Content)
@@ -117,7 +121,7 @@ func (h *ChatHandler) GroupHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chatUserID(user.ID)
-	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/group/"), "/messages")
+	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/chat/groups/"), "/messages")
 	groupID = strings.Trim(groupID, "/")
 	if groupID == "" || !h.isGroupMember(groupID, userID) {
 		person3Error(w, http.StatusForbidden, "group membership required")
@@ -151,7 +155,7 @@ func (h *ChatHandler) SendGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chatUserID(user.ID)
-	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/group/"), "/messages")
+	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/chat/groups/"), "/messages")
 	groupID = strings.Trim(groupID, "/")
 	if groupID == "" || !h.isGroupMember(groupID, userID) {
 		person3Error(w, http.StatusForbidden, "group membership required")

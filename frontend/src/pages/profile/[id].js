@@ -4,6 +4,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import ProfileHeader from '../../components/profile/ProfileHeader';
 import FollowList from '../../components/profile/FollowList';
+import PostCard from '../../components/posts/PostCard';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -19,7 +20,7 @@ export default function ProfilePage() {
     setLoading(true);
     try {
       const res = await api.get(`/api/profile/${id}`);
-      setProfile(res.data);
+      setProfile(res.data || res);
       setError(null);
     } catch (err) {
       setError(err.code === 'forbidden' ? 'This profile is private.' : 'Profile not found.');
@@ -47,7 +48,7 @@ export default function ProfilePage() {
       />
       <section>
         <h2>Posts</h2>
-        {/* Render profile.posts here once PostCard exists */}
+        {(profile.posts || []).length === 0 ? <p>No posts yet.</p> : profile.posts.map((post) => <PostCard key={post.id} post={post} />)}
       </section>
     </div>
   );

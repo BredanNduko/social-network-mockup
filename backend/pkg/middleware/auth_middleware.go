@@ -17,7 +17,9 @@ func RequireAuth(sessions *auth.SessionManager, next http.Handler) http.Handler 
 			http.Error(w, `{"error":{"code":"unauthorized","message":"authentication required"}}`, http.StatusUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, auth.WithUser(r, user))
+		r = auth.WithUser(r, user)
+		r = r.WithContext(WithUserID(r.Context(), user.ID))
+		next.ServeHTTP(w, r)
 	})
 }
 

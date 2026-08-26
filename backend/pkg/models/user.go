@@ -36,18 +36,23 @@ type PublicProfile struct {
 	Username   string `json:"username"`
 	FirstName  string `json:"first_name"`
 	LastName   string `json:"last_name"`
+	Nickname   string `json:"nickname,omitempty"`
 	AvatarPath string `json:"avatar_path,omitempty"`
 	IsPrivate  bool   `json:"is_private"`
+	IsPublic   bool   `json:"is_public"`
 }
 
 // FullProfile extends PublicProfile with details only visible to the
 // profile owner or an accepted follower of a private profile.
 type FullProfile struct {
 	PublicProfile
-	Email       string    `json:"email"`
-	AboutMe     string    `json:"about_me,omitempty"`
-	DateOfBirth time.Time `json:"date_of_birth"`
-	CreatedAt   time.Time `json:"created_at"`
+	Email       string          `json:"email"`
+	AboutMe     string          `json:"about_me,omitempty"`
+	DateOfBirth time.Time       `json:"date_of_birth"`
+	CreatedAt   time.Time       `json:"created_at"`
+	Followers   []PublicProfile `json:"followers,omitempty"`
+	Following   []PublicProfile `json:"following,omitempty"`
+	Posts       []Post          `json:"posts,omitempty"`
 }
 
 // ToPublicProfile projects a User down to the fields safe for any viewer.
@@ -57,8 +62,10 @@ func (u *User) ToPublicProfile() PublicProfile {
 		Username:   u.Username,
 		FirstName:  u.FirstName,
 		LastName:   u.LastName,
+		Nickname:   u.Nickname,
 		AvatarPath: u.AvatarPath,
 		IsPrivate:  u.IsPrivate,
+		IsPublic:   u.IsPublic,
 	}
 }
 

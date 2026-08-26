@@ -14,7 +14,8 @@ export default function PostCard({ post }) {
     <article>
       <header>
         <strong>
-          {post.author.first_name} {post.author.last_name}
+          {post.author?.first_name || `User ${post.author_id}`}
+          {post.author?.last_name ? ` ${post.author.last_name}` : ''}
         </strong>
         <span>{PRIVACY_LABELS[post.privacy] || post.privacy}</span>
       </header>

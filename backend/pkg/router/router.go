@@ -27,6 +27,23 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	})
 	users := handlers.NewUserHandler(db)
 	mux.HandleFunc("GET /api/profile/search", users.Search)
+	mux.HandleFunc("GET /api/profile/{id}", users.GetProfile)
+	mux.HandleFunc("PATCH /api/profile/visibility", users.UpdateVisibility)
+
+	posts := handlers.NewPostHandler(db)
+	mux.HandleFunc("POST /api/posts", posts.CreatePost)
+	mux.HandleFunc("GET /api/feed", posts.GetFeed)
+	mux.HandleFunc("GET /api/posts/{id}", posts.GetPost)
+
+	comments := handlers.NewCommentHandler(db)
+	mux.HandleFunc("POST /api/posts/{id}/comments", comments.CreateComment)
+	mux.HandleFunc("GET /api/posts/{id}/comments", comments.GetComments)
+
+	follows := handlers.NewFollowHandler(db, nil)
+	mux.HandleFunc("POST /api/follow/{id}", follows.Follow)
+	mux.HandleFunc("POST /api/follow/{id}/accept", follows.Accept)
+	mux.HandleFunc("POST /api/follow/{id}/decline", follows.Decline)
+	mux.HandleFunc("DELETE /api/follow/{id}", follows.Unfollow)
 
 	notifications := handlers.NewNotificationHandler(db)
 	mux.HandleFunc("GET /api/notifications", notifications.List)
