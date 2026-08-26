@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"backend/pkg/middleware"
-	"backend/pkg/models"
-	"backend/pkg/utils"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/middleware"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/utils"
 )
 
 const maxFeedPageSize = 50

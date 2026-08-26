@@ -7,14 +7,46 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
-	"backend/pkg/middleware"
-	"backend/pkg/models"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/middleware"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
 )
 
 // UserHandler exposes profile-related endpoints.
 type UserHandler struct {
 	DB *sql.DB
+}
+
+// Search returns the small identity projection needed when inviting users.
+func (h *UserHandler) Search(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if query == "" {
+		person3JSON(w, http.StatusOK, map[string]any{"users": []models.PublicProfile{}})
+		return
+	}
+	like := "%" + query + "%"
+	rows, err := h.DB.Query(`
+		SELECT id, username, first_name, last_name, COALESCE(avatar_path, ''), is_private
+		FROM users
+		WHERE username LIKE ? OR first_name LIKE ? OR last_name LIKE ?
+		ORDER BY first_name, last_name
+		LIMIT 25`, like, like, like)
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to search users")
+		return
+	}
+	defer rows.Close()
+	users := make([]models.PublicProfile, 0)
+	for rows.Next() {
+		var user models.PublicProfile
+		if err := rows.Scan(&user.ID, &user.Username, &user.FirstName, &user.LastName, &user.AvatarPath, &user.IsPrivate); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to read users")
+			return
+		}
+		users = append(users, user)
+	}
+	person3JSON(w, http.StatusOK, map[string]any{"users": users})
 }
 
 func NewUserHandler(db *sql.DB) *UserHandler {

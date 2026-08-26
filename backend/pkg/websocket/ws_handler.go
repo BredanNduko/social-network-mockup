@@ -2,6 +2,7 @@ package websocket
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -44,12 +45,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	groupIDs, err := h.userGroups(user.ID)
+	userID := fmt.Sprint(user.ID)
+	groupIDs, err := h.userGroups(userID)
 	if err != nil {
 		_ = conn.Close()
 		return
 	}
-	client := NewClient(conn, user.ID, groupIDs)
+	client := NewClient(conn, userID, groupIDs)
 	h.Hub.AddClient(client)
 	defer h.Hub.RemoveClient(client)
 	go client.WritePump()

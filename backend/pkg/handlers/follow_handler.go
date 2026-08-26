@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"backend/pkg/middleware"
-	"backend/pkg/models"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/middleware"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
 )
 
 // Notifier is the subset of Person 3's notification package this handler

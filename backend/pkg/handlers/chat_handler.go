@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -22,19 +23,22 @@ type sendChatMessageRequest struct {
 	Content string `json:"content"`
 }
 
+func chatUserID(id int64) string { return fmt.Sprint(id) }
+
 func (h *ChatHandler) PrivateHistory(w http.ResponseWriter, r *http.Request) {
 	user, err := auth.GetUserFromRequest(r)
 	if err != nil {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	userID := chatUserID(user.ID)
 	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/private/"), "/messages")
 	otherID = strings.Trim(otherID, "/")
-	if otherID == "" || otherID == user.ID {
+	if otherID == "" || otherID == userID {
 		person3Error(w, http.StatusBadRequest, "valid recipient id is required")
 		return
 	}
-	if !h.canPrivateChat(user.ID, otherID) {
+	if !h.canPrivateChat(userID, otherID) {
 		person3Error(w, http.StatusForbidden, "private chat requires one user to follow the other")
 		return
 	}
@@ -45,7 +49,7 @@ func (h *ChatHandler) PrivateHistory(w http.ResponseWriter, r *http.Request) {
 		WHERE (sender_id = ? AND recipient_id = ?)
 		   OR (sender_id = ? AND recipient_id = ?)
 		ORDER BY created_at ASC
-	`, user.ID, otherID, otherID, user.ID)
+	`, userID, otherID, otherID, userID)
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to load private messages")
 		return
@@ -69,13 +73,14 @@ func (h *ChatHandler) SendPrivate(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	userID := chatUserID(user.ID)
 	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/private/"), "/messages")
 	otherID = strings.Trim(otherID, "/")
-	if otherID == "" || otherID == user.ID {
+	if otherID == "" || otherID == userID {
 		person3Error(w, http.StatusBadRequest, "valid recipient id is required")
 		return
 	}
-	if !h.canPrivateChat(user.ID, otherID) {
+	if !h.canPrivateChat(userID, otherID) {
 		person3Error(w, http.StatusForbidden, "private chat requires one user to follow the other")
 		return
 	}
@@ -98,11 +103,11 @@ func (h *ChatHandler) SendPrivate(w http.ResponseWriter, r *http.Request) {
 	if _, err = h.DB.Exec(`
 		INSERT INTO messages (id, sender_id, recipient_id, content, created_at)
 		VALUES (?, ?, ?, ?, ?)
-	`, id, user.ID, otherID, req.Content, now); err != nil {
+	`, id, userID, otherID, req.Content, now); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to save message")
 		return
 	}
-	person3JSON(w, http.StatusCreated, models.Message{ID: id, SenderID: user.ID, RecipientID: otherID, Content: req.Content, CreatedAt: now})
+	person3JSON(w, http.StatusCreated, models.Message{ID: id, SenderID: userID, RecipientID: otherID, Content: req.Content, CreatedAt: now})
 }
 
 func (h *ChatHandler) GroupHistory(w http.ResponseWriter, r *http.Request) {
@@ -111,9 +116,10 @@ func (h *ChatHandler) GroupHistory(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	userID := chatUserID(user.ID)
 	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/group/"), "/messages")
 	groupID = strings.Trim(groupID, "/")
-	if groupID == "" || !h.isGroupMember(groupID, user.ID) {
+	if groupID == "" || !h.isGroupMember(groupID, userID) {
 		person3Error(w, http.StatusForbidden, "group membership required")
 		return
 	}
@@ -144,9 +150,10 @@ func (h *ChatHandler) SendGroup(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	userID := chatUserID(user.ID)
 	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/group/"), "/messages")
 	groupID = strings.Trim(groupID, "/")
-	if groupID == "" || !h.isGroupMember(groupID, user.ID) {
+	if groupID == "" || !h.isGroupMember(groupID, userID) {
 		person3Error(w, http.StatusForbidden, "group membership required")
 		return
 	}
@@ -169,11 +176,11 @@ func (h *ChatHandler) SendGroup(w http.ResponseWriter, r *http.Request) {
 	if _, err = h.DB.Exec(`
 		INSERT INTO group_messages (id, group_id, sender_id, content, created_at)
 		VALUES (?, ?, ?, ?, ?)
-	`, id, groupID, user.ID, req.Content, now); err != nil {
+	`, id, groupID, userID, req.Content, now); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to save group message")
 		return
 	}
-	person3JSON(w, http.StatusCreated, models.GroupMessage{ID: id, GroupID: groupID, SenderID: user.ID, Content: req.Content, CreatedAt: now})
+	person3JSON(w, http.StatusCreated, models.GroupMessage{ID: id, GroupID: groupID, SenderID: userID, Content: req.Content, CreatedAt: now})
 }
 
 // canPrivateChat deliberately accepts either direction. The project requirement

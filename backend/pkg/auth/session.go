@@ -53,7 +53,9 @@ func (s *SessionManager) UserFromRequest(r *http.Request) (*models.User, error) 
 	if err != nil {
 		return nil, ErrUnauthenticated
 	}
-	user.DateOfBirth, user.IsPublic = dateOfBirth, public != 0
+	user.DateOfBirth, _ = time.Parse("2006-01-02", dateOfBirth)
+	user.IsPublic = public != 0
+	user.IsPrivate = !user.IsPublic
 	return &user, nil
 }
 

@@ -25,6 +25,8 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 		}
 		utils.JSON(w, http.StatusOK, map[string]any{"data": user})
 	})
+	users := handlers.NewUserHandler(db)
+	mux.HandleFunc("GET /api/profile/search", users.Search)
 
 	notifications := handlers.NewNotificationHandler(db)
 	mux.HandleFunc("GET /api/notifications", notifications.List)
@@ -40,6 +42,10 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	mux.HandleFunc("POST /api/groups/{id}/join", groups.RequestJoin)
 	mux.HandleFunc("PATCH /api/groups/invitations/{id}", groups.DecideInvitation)
 	mux.HandleFunc("GET /api/groups/invitations", groups.Invitations)
+	events := handlers.NewEventHandler(db, notifications)
+	mux.HandleFunc("POST /api/groups/{id}/events", events.Create)
+	mux.HandleFunc("GET /api/groups/{id}/events", events.List)
+	mux.HandleFunc("POST /api/events/{id}/rsvp", events.RSVP)
 
 	chat := handlers.NewChatHandler(db)
 	mux.HandleFunc("GET /api/chat/private/{id}", chat.PrivateHistory)

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -70,14 +71,14 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if _, err = tx.Exec(`
 		INSERT INTO groups (id, title, description, creator_id, created_at)
 		VALUES (?, ?, ?, ?, ?)
-	`, id, req.Title, req.Description, user.ID, now); err != nil {
+	`, id, req.Title, req.Description, fmt.Sprint(user.ID), now); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to create group")
 		return
 	}
 	if _, err = tx.Exec(`
 		INSERT INTO group_members (group_id, user_id, role, joined_at)
 		VALUES (?, ?, 'creator', ?)
-	`, id, user.ID, now); err != nil {
+	`, id, fmt.Sprint(user.ID), now); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to create group membership")
 		return
 	}
@@ -88,7 +89,7 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	person3JSON(w, http.StatusCreated, models.Group{
 		ID: id, Title: req.Title, Description: req.Description,
-		CreatorID: user.ID, CreatedAt: now,
+		CreatorID: fmt.Sprint(user.ID), CreatedAt: now,
 	})
 }
 
@@ -168,7 +169,7 @@ func (h *GroupHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var member bool
-	if err := h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, id, user.ID).Scan(&member); err != nil {
+	if err := h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, id, fmt.Sprint(user.ID)).Scan(&member); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to check membership")
 		return
 	}
@@ -188,7 +189,7 @@ func (h *GroupHandler) Members(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusBadRequest, "group id is required")
 		return
 	}
-	if !h.isMember(id, user.ID) {
+	if !h.isMember(id, fmt.Sprint(user.ID)) {
 		person3Error(w, http.StatusForbidden, "group membership required")
 		return
 	}
@@ -230,7 +231,7 @@ func (h *GroupHandler) Invite(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusBadRequest, "group id is required")
 		return
 	}
-	if !h.isMember(id, user.ID) {
+	if !h.isMember(id, fmt.Sprint(user.ID)) {
 		person3Error(w, http.StatusForbidden, "only group members can invite users")
 		return
 	}
@@ -240,7 +241,7 @@ func (h *GroupHandler) Invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.UserID = strings.TrimSpace(req.UserID)
-	if req.UserID == "" || req.UserID == user.ID {
+	if req.UserID == "" || req.UserID == fmt.Sprint(user.ID) {
 		person3Error(w, http.StatusBadRequest, "valid user_id is required")
 		return
 	}
@@ -262,18 +263,18 @@ func (h *GroupHandler) Invite(w http.ResponseWriter, r *http.Request) {
 		INSERT INTO group_invitations
 		(id, group_id, invited_by, invited_user_id, type, status, created_at)
 		VALUES (?, ?, ?, ?, 'invite', 'pending', ?)
-	`, invID, id, user.ID, req.UserID, time.Now().UTC())
+	`, invID, id, fmt.Sprint(user.ID), req.UserID, time.Now().UTC())
 	if err != nil {
 		person3Error(w, http.StatusConflict, "a pending invitation already exists")
 		return
 	}
 	if h.Notifications != nil {
 		_ = h.Notifications.CreateNotification(req.UserID, "group_invitation", map[string]string{
-			"group_id": id, "invited_by": user.ID, "invitation_id": invID,
+			"group_id": id, "invited_by": fmt.Sprint(user.ID), "invitation_id": invID,
 		})
 	}
 	person3JSON(w, http.StatusCreated, models.GroupInvitation{
-		ID: invID, GroupID: id, InvitedBy: user.ID, InvitedUserID: req.UserID,
+		ID: invID, GroupID: id, InvitedBy: fmt.Sprint(user.ID), InvitedUserID: req.UserID,
 		Type: "invite", Status: "pending",
 	})
 }
@@ -290,7 +291,7 @@ func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusNotFound, "group not found")
 		return
 	}
-	if h.isMember(id, user.ID) {
+	if h.isMember(id, fmt.Sprint(user.ID)) {
 		person3Error(w, http.StatusConflict, "you are already a member")
 		return
 	}
@@ -303,7 +304,7 @@ func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 		INSERT INTO group_invitations
 		(id, group_id, invited_by, invited_user_id, type, status, created_at)
 		VALUES (?, ?, ?, ?, 'join_request', 'pending', ?)
-	`, requestID, id, user.ID, user.ID, time.Now().UTC())
+	`, requestID, id, fmt.Sprint(user.ID), fmt.Sprint(user.ID), time.Now().UTC())
 	if err != nil {
 		person3Error(w, http.StatusConflict, "a pending join request already exists")
 		return
@@ -311,7 +312,7 @@ func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 	var creatorID string
 	if err := h.DB.QueryRow(`SELECT creator_id FROM groups WHERE id = ?`, id).Scan(&creatorID); err == nil && h.Notifications != nil {
 		_ = h.Notifications.CreateNotification(creatorID, "group_join_request", map[string]string{
-			"group_id": id, "requested_by": user.ID, "request_id": requestID,
+			"group_id": id, "requested_by": fmt.Sprint(user.ID), "request_id": requestID,
 		})
 	}
 	person3JSON(w, http.StatusCreated, map[string]string{"request_id": requestID, "status": "pending"})
@@ -355,9 +356,9 @@ func (h *GroupHandler) DecideInvitation(w http.ResponseWriter, r *http.Request) 
 
 	var authorized bool
 	if inv.Type == "invite" {
-		authorized = inv.InvitedUserID == user.ID
+		authorized = inv.InvitedUserID == fmt.Sprint(user.ID)
 	} else {
-		authorized = h.isCreator(inv.GroupID, user.ID)
+		authorized = h.isCreator(inv.GroupID, fmt.Sprint(user.ID))
 	}
 	if !authorized {
 		person3Error(w, http.StatusForbidden, "you cannot decide this invitation or request")
@@ -416,7 +417,7 @@ func (h *GroupHandler) Invitations(w http.ResponseWriter, r *http.Request) {
 		FROM group_invitations
 		WHERE status = 'pending' AND (invited_user_id = ? OR invited_by = ?)
 		ORDER BY created_at DESC
-	`, user.ID, user.ID)
+	`, fmt.Sprint(user.ID), fmt.Sprint(user.ID))
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to load invitations")
 		return

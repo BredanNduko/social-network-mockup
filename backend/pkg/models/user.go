@@ -18,10 +18,12 @@ type User struct {
 	PasswordHash string    `json:"-"`
 	FirstName    string    `json:"first_name"`
 	LastName     string    `json:"last_name"`
+	Nickname     string    `json:"nickname,omitempty"`
 	DateOfBirth  time.Time `json:"date_of_birth"`
 	AvatarPath   string    `json:"avatar_path,omitempty"`
 	AboutMe      string    `json:"about_me,omitempty"`
 	IsPrivate    bool      `json:"is_private"`
+	IsPublic     bool      `json:"is_public"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
 }

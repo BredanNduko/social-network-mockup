@@ -3,11 +3,13 @@ package handlers
 import (
 	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/auth"
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
@@ -86,8 +88,9 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		utils.Error(w, http.StatusInternalServerError, "database_error", "failed to create user")
 		return
 	}
-	user := models.User{ID: id, Email: strings.ToLower(input.Email), FirstName: input.FirstName, LastName: input.LastName, DateOfBirth: input.DateOfBirth, Nickname: input.Nickname, AboutMe: input.AboutMe, IsPublic: public == 1}
-	if err = h.Sessions.Create(id, w); err != nil {
+	dateOfBirth, _ := time.Parse("2006-01-02", input.DateOfBirth)
+	user := models.User{ID: id, Email: strings.ToLower(input.Email), FirstName: input.FirstName, LastName: input.LastName, DateOfBirth: dateOfBirth, Nickname: input.Nickname, AboutMe: input.AboutMe, IsPublic: public == 1, IsPrivate: public == 0}
+	if err = h.Sessions.Create(strconv.FormatInt(id, 10), w); err != nil {
 		utils.Error(w, http.StatusInternalServerError, "session_error", "failed to create session")
 		return
 	}
@@ -109,7 +112,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user.IsPublic = public != 0
-	if err = h.Sessions.Create(user.ID, w); err != nil {
+	user.IsPrivate = !user.IsPublic
+	if err = h.Sessions.Create(strconv.FormatInt(user.ID, 10), w); err != nil {
 		utils.Error(w, http.StatusInternalServerError, "session_error", "failed to create session")
 		return
 	}
@@ -124,10 +128,14 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	utils.JSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
-func newAuthID() (string, error) {
-	b := make([]byte, 16)
+func newAuthID() (int64, error) {
+	b := make([]byte, 8)
 	if _, err := rand.Read(b); err != nil {
-		return "", err
+		return 0, err
 	}
-	return hex.EncodeToString(b), nil
+	id := int64(binary.BigEndian.Uint64(b) & 0x7fffffffffffffff)
+	if id == 0 {
+		return newAuthID()
+	}
+	return id, nil
 }
