@@ -1,1 +1,2 @@
--- Person3: rollback for 000014_create_notifications_table
+DROP INDEX IF EXISTS idx_notifications_user_read_time;
+DROP TABLE IF EXISTS notifications;

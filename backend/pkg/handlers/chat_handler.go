@@ -1,1 +1,197 @@
-// Person3: REST chat history (private+group), enforce follow-relationship rule
+package handlers
+
+import (
+	"database/sql"
+	"net/http"
+	"strings"
+	"time"
+
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/auth"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
+)
+
+type ChatHandler struct {
+	DB *sql.DB
+}
+
+func NewChatHandler(db *sql.DB) *ChatHandler {
+	return &ChatHandler{DB: db}
+}
+
+type sendChatMessageRequest struct {
+	Content string `json:"content"`
+}
+
+func (h *ChatHandler) PrivateHistory(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/private/"), "/messages")
+	otherID = strings.Trim(otherID, "/")
+	if otherID == "" || otherID == user.ID {
+		person3Error(w, http.StatusBadRequest, "valid recipient id is required")
+		return
+	}
+	if !h.canPrivateChat(user.ID, otherID) {
+		person3Error(w, http.StatusForbidden, "private chat requires one user to follow the other")
+		return
+	}
+
+	rows, err := h.DB.Query(`
+		SELECT id, sender_id, recipient_id, content, created_at
+		FROM messages
+		WHERE (sender_id = ? AND recipient_id = ?)
+		   OR (sender_id = ? AND recipient_id = ?)
+		ORDER BY created_at ASC
+	`, user.ID, otherID, otherID, user.ID)
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load private messages")
+		return
+	}
+	defer rows.Close()
+	messages := make([]models.Message, 0)
+	for rows.Next() {
+		var m models.Message
+		if err := rows.Scan(&m.ID, &m.SenderID, &m.RecipientID, &m.Content, &m.CreatedAt); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to read private messages")
+			return
+		}
+		messages = append(messages, m)
+	}
+	person3JSON(w, http.StatusOK, map[string]any{"messages": messages})
+}
+
+func (h *ChatHandler) SendPrivate(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	otherID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/private/"), "/messages")
+	otherID = strings.Trim(otherID, "/")
+	if otherID == "" || otherID == user.ID {
+		person3Error(w, http.StatusBadRequest, "valid recipient id is required")
+		return
+	}
+	if !h.canPrivateChat(user.ID, otherID) {
+		person3Error(w, http.StatusForbidden, "private chat requires one user to follow the other")
+		return
+	}
+	var req sendChatMessageRequest
+	if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.Content = strings.TrimSpace(req.Content)
+	if req.Content == "" || len([]rune(req.Content)) > 5000 {
+		person3Error(w, http.StatusBadRequest, "message content must contain 1 to 5000 characters")
+		return
+	}
+	id, err := newPerson3ID()
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to generate message id")
+		return
+	}
+	now := time.Now().UTC()
+	if _, err = h.DB.Exec(`
+		INSERT INTO messages (id, sender_id, recipient_id, content, created_at)
+		VALUES (?, ?, ?, ?, ?)
+	`, id, user.ID, otherID, req.Content, now); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to save message")
+		return
+	}
+	person3JSON(w, http.StatusCreated, models.Message{ID: id, SenderID: user.ID, RecipientID: otherID, Content: req.Content, CreatedAt: now})
+}
+
+func (h *ChatHandler) GroupHistory(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/group/"), "/messages")
+	groupID = strings.Trim(groupID, "/")
+	if groupID == "" || !h.isGroupMember(groupID, user.ID) {
+		person3Error(w, http.StatusForbidden, "group membership required")
+		return
+	}
+	rows, err := h.DB.Query(`
+		SELECT id, group_id, sender_id, content, created_at
+		FROM group_messages WHERE group_id = ? ORDER BY created_at ASC
+	`, groupID)
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load group messages")
+		return
+	}
+	defer rows.Close()
+	messages := make([]models.GroupMessage, 0)
+	for rows.Next() {
+		var m models.GroupMessage
+		if err := rows.Scan(&m.ID, &m.GroupID, &m.SenderID, &m.Content, &m.CreatedAt); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to read group messages")
+			return
+		}
+		messages = append(messages, m)
+	}
+	person3JSON(w, http.StatusOK, map[string]any{"messages": messages})
+}
+
+func (h *ChatHandler) SendGroup(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	groupID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/chat/group/"), "/messages")
+	groupID = strings.Trim(groupID, "/")
+	if groupID == "" || !h.isGroupMember(groupID, user.ID) {
+		person3Error(w, http.StatusForbidden, "group membership required")
+		return
+	}
+	var req sendChatMessageRequest
+	if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.Content = strings.TrimSpace(req.Content)
+	if req.Content == "" || len([]rune(req.Content)) > 5000 {
+		person3Error(w, http.StatusBadRequest, "message content must contain 1 to 5000 characters")
+		return
+	}
+	id, err := newPerson3ID()
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to generate message id")
+		return
+	}
+	now := time.Now().UTC()
+	if _, err = h.DB.Exec(`
+		INSERT INTO group_messages (id, group_id, sender_id, content, created_at)
+		VALUES (?, ?, ?, ?, ?)
+	`, id, groupID, user.ID, req.Content, now); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to save group message")
+		return
+	}
+	person3JSON(w, http.StatusCreated, models.GroupMessage{ID: id, GroupID: groupID, SenderID: user.ID, Content: req.Content, CreatedAt: now})
+}
+
+// canPrivateChat deliberately accepts either direction. The project requirement
+// says a private conversation is available when at least one user follows the other.
+func (h *ChatHandler) canPrivateChat(userID, otherID string) bool {
+	var exists bool
+	err := h.DB.QueryRow(`
+		SELECT EXISTS(
+			SELECT 1 FROM followers
+			WHERE (follower_id = ? AND followee_id = ?)
+			   OR (follower_id = ? AND followee_id = ?)
+		)
+	`, userID, otherID, otherID, userID).Scan(&exists)
+	return err == nil && exists
+}
+
+func (h *ChatHandler) isGroupMember(groupID, userID string) bool {
+	var exists bool
+	err := h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, groupID, userID).Scan(&exists)
+	return err == nil && exists
+}
