@@ -1,1 +1,0 @@
--- Person2: post_id <-> allowed_user_id join table, used when privacy=private

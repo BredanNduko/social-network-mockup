@@ -1,1 +1,0 @@
--- Person2: rollback for 000005_create_post_privacy_table
