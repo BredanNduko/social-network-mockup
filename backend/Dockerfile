@@ -1,14 +1,16 @@
-# TODO(Steve): multi-stage build - compile Go binary, copy migrations + uploads, expose PORT
 FROM golang:1.22-alpine AS builder
 WORKDIR /app
-# COPY go.mod go.sum ./
-# RUN go mod download
-# COPY . .
-# RUN go build -o server .
+RUN apk add --no-cache gcc musl-dev
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=1 go build -o server .
 
-FROM alpine:latest
+FROM alpine:3.20
 WORKDIR /app
-# COPY --from=builder /app/server .
-# COPY --from=builder /app/pkg/db/migrations ./pkg/db/migrations
+RUN apk add --no-cache ca-certificates
+COPY --from=builder /app/server .
+COPY --from=builder /app/pkg/db/migrations ./pkg/db/migrations
+RUN mkdir -p uploads
 EXPOSE 8080
-# CMD ["./server"]
+CMD ["./server"]
