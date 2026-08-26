@@ -1,1 +1,3 @@
--- Person2: rollback for 000004_create_posts_table
+DROP INDEX IF EXISTS idx_posts_privacy;
+DROP INDEX IF EXISTS idx_posts_author_created;
+DROP TABLE IF EXISTS posts;

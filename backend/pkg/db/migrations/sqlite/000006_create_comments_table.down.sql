@@ -1,1 +1,2 @@
--- Person2: rollback for 000006_create_comments_table
+DROP INDEX IF EXISTS idx_comments_post_created;
+DROP TABLE IF EXISTS comments;
