@@ -1,13 +1,18 @@
 # TODO(person4): build + serve Next.js app, expose port 3000
 FROM node:20-alpine AS builder
 WORKDIR /app
-# COPY package*.json ./
-# RUN npm install
-# COPY . .
-# RUN npm run build
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
 
 FROM node:20-alpine
 WORKDIR /app
-# COPY --from=builder /app ./
+ENV NODE_ENV=production
+COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/next.config.js ./next.config.js
+RUN npm ci --omit=dev
 EXPOSE 3000
-# CMD ["npm", "start"]
+CMD ["npm", "start"]

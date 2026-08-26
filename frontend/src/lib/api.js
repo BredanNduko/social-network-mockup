@@ -52,3 +52,5 @@ export const api = {
 
   delete: (path) => request(path, { method: 'DELETE' }),
 };
+
+export const apiFetch = (path, options = {}) => request(path, options);
