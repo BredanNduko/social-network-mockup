@@ -1,0 +1,165 @@
+package handlers
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"backend/pkg/middleware"
+	"backend/pkg/models"
+)
+
+// UserHandler exposes profile-related endpoints.
+type UserHandler struct {
+	DB *sql.DB
+}
+
+func NewUserHandler(db *sql.DB) *UserHandler {
+	return &UserHandler{DB: db}
+}
+
+// GetProfile handles GET /profile/{id}.
+//
+// Visibility rules:
+//   - The owner always sees their own full profile.
+//   - Public profiles are visible in full to anyone.
+//   - Private profiles are visible in full only to the owner and accepted
+//     followers; everyone else gets the public subset plus the viewer's
+//     current follow state, so the client can render the right
+//     follow/request/pending button.
+func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
+	viewerID, _ := middleware.UserIDFromContext(r.Context())
+
+	targetID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+
+	user, err := getUserByID(r.Context(), h.DB, targetID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		httpError(w, http.StatusNotFound, "user not found")
+		return
+	case err != nil:
+		httpError(w, http.StatusInternalServerError, "failed to load profile")
+		return
+	}
+
+	isOwner := viewerID != 0 && viewerID == user.ID
+	if isOwner || !user.IsPrivate {
+		writeJSON(w, http.StatusOK, user.ToFullProfile())
+		return
+	}
+
+	accepted, err := isAcceptedFollower(r.Context(), h.DB, viewerID, user.ID)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to resolve follow state")
+		return
+	}
+	if accepted {
+		writeJSON(w, http.StatusOK, user.ToFullProfile())
+		return
+	}
+
+	followState, err := followStatusBetween(r.Context(), h.DB, viewerID, user.ID)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to resolve follow state")
+		return
+	}
+
+	resp := struct {
+		models.PublicProfile
+		FollowState string `json:"follow_state"` // "" | "pending" | "accepted"
+	}{
+		PublicProfile: user.ToPublicProfile(),
+		FollowState:   followState,
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// UpdateVisibility handles PATCH /profile/visibility, toggling the caller's
+// own profile between public and private. Existing pending follow requests
+// are left untouched: switching to public does not auto-accept them,
+// switching to private does not clear them.
+func (h *UserHandler) UpdateVisibility(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httpError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+
+	var body struct {
+		IsPrivate bool `json:"is_private"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	_, err := h.DB.ExecContext(r.Context(),
+		`UPDATE users SET is_private = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		body.IsPrivate, userID,
+	)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to update visibility")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]bool{"is_private": body.IsPrivate})
+}
+
+func getUserByID(ctx context.Context, db *sql.DB, id int64) (*models.User, error) {
+	var u models.User
+	err := db.QueryRowContext(ctx, `
+		SELECT id, email, username, first_name, last_name, date_of_birth,
+		       COALESCE(avatar_path, ''), COALESCE(about_me, ''), is_private,
+		       created_at, updated_at
+		  FROM users
+		 WHERE id = ?`, id,
+	).Scan(
+		&u.ID, &u.Email, &u.Username, &u.FirstName, &u.LastName, &u.DateOfBirth,
+		&u.AvatarPath, &u.AboutMe, &u.IsPrivate, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+// isAcceptedFollower reports whether followerID has an accepted follow of
+// followeeID. A zero followerID (anonymous viewer) is never an accepted
+// follower.
+func isAcceptedFollower(ctx context.Context, db *sql.DB, followerID, followeeID int64) (bool, error) {
+	if followerID == 0 {
+		return false, nil
+	}
+	var exists bool
+	err := db.QueryRowContext(ctx, `
+		SELECT EXISTS(
+		  SELECT 1 FROM followers
+		   WHERE follower_id = ? AND followee_id = ? AND status = 'accepted'
+		)`, followerID, followeeID,
+	).Scan(&exists)
+	return exists, err
+}
+
+// followStatusBetween returns the raw follow status ("pending"/"accepted")
+// from followerID to followeeID, or "" if no relationship exists.
+func followStatusBetween(ctx context.Context, db *sql.DB, followerID, followeeID int64) (string, error) {
+	if followerID == 0 {
+		return "", nil
+	}
+	var status string
+	err := db.QueryRowContext(ctx,
+		`SELECT status FROM followers WHERE follower_id = ? AND followee_id = ?`,
+		followerID, followeeID,
+	).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return status, err
+}
