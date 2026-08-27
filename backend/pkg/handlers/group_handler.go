@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -181,13 +182,19 @@ func (h *GroupHandler) Get(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusInternalServerError, "failed to count group members")
 		return
 	}
+	userID := fmt.Sprint(user.ID)
 	var member bool
-	if err := h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, id, fmt.Sprint(user.ID)).Scan(&member); err != nil {
+	if err := h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, id, userID).Scan(&member); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to check membership")
 		return
 	}
+	var pending bool
+	if err := h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_invitations WHERE group_id = ? AND invited_user_id = ? AND type = 'join_request' AND status = 'pending')`, id, userID).Scan(&pending); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to check join request")
+		return
+	}
 	person3JSON(w, http.StatusOK, map[string]any{
-		"group": g, "member_count": count, "is_member": member,
+		"group": g, "member_count": count, "is_member": member, "is_pending": pending,
 	})
 }
 
@@ -208,10 +215,13 @@ func (h *GroupHandler) Members(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rows, err := h.DB.Query(`
-		SELECT user_id, role, joined_at
-		FROM group_members
-		WHERE group_id = ?
-		ORDER BY joined_at ASC
+		SELECT gm.user_id, gm.role, gm.joined_at,
+		       u.first_name, u.last_name, COALESCE(u.nickname, ''),
+		       COALESCE(u.avatar_path, ''), u.is_public
+		FROM group_members gm
+		JOIN users u ON u.id = gm.user_id
+		WHERE gm.group_id = ?
+		ORDER BY gm.joined_at ASC
 	`, id)
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to load group members")
@@ -222,11 +232,15 @@ func (h *GroupHandler) Members(w http.ResponseWriter, r *http.Request) {
 	members := make([]models.GroupMember, 0)
 	for rows.Next() {
 		var m models.GroupMember
+		var profile models.PublicProfile
 		m.GroupID = id
-		if err := rows.Scan(&m.UserID, &m.Role, &m.JoinedAt); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Role, &m.JoinedAt, &profile.FirstName, &profile.LastName, &profile.Nickname, &profile.AvatarPath, &profile.IsPublic); err != nil {
 			person3Error(w, http.StatusInternalServerError, "failed to read group members")
 			return
 		}
+		profile.ID = parseUserID(m.UserID)
+		profile.IsPrivate = !profile.IsPublic
+		m.User = &profile
 		members = append(members, m)
 	}
 	person3JSON(w, http.StatusOK, map[string]any{"members": members})
@@ -424,12 +438,17 @@ func (h *GroupHandler) Invitations(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	userID := fmt.Sprint(user.ID)
 	rows, err := h.DB.Query(`
-		SELECT id, group_id, invited_by, invited_user_id, type, status, created_at
-		FROM group_invitations
-		WHERE status = 'pending' AND (invited_user_id = ? OR invited_by = ?)
-		ORDER BY created_at DESC
-	`, fmt.Sprint(user.ID), fmt.Sprint(user.ID))
+		SELECT gi.id, gi.group_id, gi.invited_by, gi.invited_user_id, gi.type, gi.status, gi.created_at
+		FROM group_invitations gi
+		WHERE gi.status = 'pending'
+		  AND (gi.invited_user_id = ? OR gi.invited_by = ?
+		       OR (gi.type = 'join_request' AND EXISTS (
+			SELECT 1 FROM groups g WHERE g.id = gi.group_id AND g.creator_id = ?
+		)))
+		ORDER BY gi.created_at DESC
+	`, userID, userID, userID)
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to load invitations")
 		return
@@ -445,6 +464,11 @@ func (h *GroupHandler) Invitations(w http.ResponseWriter, r *http.Request) {
 		items = append(items, inv)
 	}
 	person3JSON(w, http.StatusOK, map[string]any{"invitations": items})
+}
+
+func parseUserID(value string) int64 {
+	id, _ := strconv.ParseInt(value, 10, 64)
+	return id
 }
 
 func (h *GroupHandler) groupExists(id string) bool {

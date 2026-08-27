@@ -11,10 +11,11 @@ type Group struct {
 }
 
 type GroupMember struct {
-	GroupID  string    `json:"group_id"`
-	UserID   string    `json:"user_id"`
-	Role     string    `json:"role"`
-	JoinedAt time.Time `json:"joined_at"`
+	GroupID  string         `json:"group_id"`
+	UserID   string         `json:"user_id"`
+	Role     string         `json:"role"`
+	JoinedAt time.Time      `json:"joined_at"`
+	User     *PublicProfile `json:"user,omitempty"`
 }
 
 type GroupInvitation struct {
