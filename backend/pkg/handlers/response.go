@@ -1,15 +1,17 @@
-// Package handlers implements HTTP handlers for followers, profiles,
-// posts, and comments.
 package handlers
 
 import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 )
 
-// writeJSON encodes body as JSON with the given status code. A nil body
-// writes only the status code (e.g. for 204 No Content).
+type errorResponse struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -21,13 +23,16 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	}
 }
 
-// httpError writes a standard {"error": message} JSON body.
 func httpError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	code := strings.ReplaceAll(strings.ToLower(http.StatusText(status)), " ", "_")
+	if code == "" {
+		code = "request_error"
+	}
+	writeJSON(w, status, map[string]errorResponse{
+		"error": {Code: code, Message: message},
+	})
 }
 
-// logNotifyError logs a best-effort notification failure without failing
-// the request that triggered it.
 func logNotifyError(kind string, err error) {
 	log.Printf("handlers: failed to send %s notification: %v", kind, err)
 }

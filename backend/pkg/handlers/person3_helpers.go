@@ -18,7 +18,13 @@ func person3JSON(w http.ResponseWriter, status int, value any) {
 }
 
 func person3Error(w http.ResponseWriter, status int, message string) {
-	person3JSON(w, status, map[string]string{"error": message})
+	code := strings.ReplaceAll(strings.ToLower(http.StatusText(status)), " ", "_")
+	if code == "" {
+		code = "request_error"
+	}
+	person3JSON(w, status, map[string]any{
+		"error": map[string]string{"code": code, "message": message},
+	})
 }
 
 func person3DecodeJSON(r *http.Request, dst any) error {
@@ -27,9 +33,6 @@ func person3DecodeJSON(r *http.Request, dst any) error {
 	return dec.Decode(dst)
 }
 
-// newPerson3ID produces a UUID-shaped RFC 4122 v4 identifier without adding
-// another dependency to the project. Existing repository dependencies can still
-// use their own UUID implementation in other packages.
 func newPerson3ID() (string, error) {
 	b := make([]byte, 16)
 	if _, err := rand.Read(b); err != nil {
@@ -37,6 +40,7 @@ func newPerson3ID() (string, error) {
 	}
 	b[6] = (b[6] & 0x0f) | 0x40
 	b[8] = (b[8] & 0x3f) | 0x80
+
 	buf := make([]byte, 36)
 	hex.Encode(buf[0:8], b[0:4])
 	buf[8] = '-'

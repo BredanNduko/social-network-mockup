@@ -8,7 +8,7 @@ import (
 
 func RequireAuth(sessions *auth.SessionManager, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/register" || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
+		if r.Method == http.MethodOptions || r.URL.Path == "/api/register" || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
 			next.ServeHTTP(w, r)
 			return
 		}
