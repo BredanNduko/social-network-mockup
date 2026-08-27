@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/middleware"
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
@@ -161,6 +162,7 @@ func (h *UserHandler) UpdateVisibility(w http.ResponseWriter, r *http.Request) {
 
 func getUserByID(ctx context.Context, db *sql.DB, id int64) (*models.User, error) {
 	var u models.User
+	var dateOfBirth string
 	err := db.QueryRowContext(ctx, `
 		SELECT id, email, COALESCE(nickname, ''), first_name, last_name, dob,
 		       COALESCE(avatar_path, ''), COALESCE(about_me, ''), is_public,
@@ -168,13 +170,14 @@ func getUserByID(ctx context.Context, db *sql.DB, id int64) (*models.User, error
 		  FROM users
 		 WHERE id = ?`, id,
 	).Scan(
-		&u.ID, &u.Email, &u.Nickname, &u.FirstName, &u.LastName, &u.DateOfBirth,
+		&u.ID, &u.Email, &u.Nickname, &u.FirstName, &u.LastName, &dateOfBirth,
 		&u.AvatarPath, &u.AboutMe, &u.IsPublic, &u.CreatedAt,
 	)
 	if err != nil {
 		u.IsPrivate = !u.IsPublic
 		return nil, err
 	}
+	u.DateOfBirth, _ = time.Parse("2006-01-02", dateOfBirth)
 	u.IsPrivate = !u.IsPublic
 	return &u, nil
 }
