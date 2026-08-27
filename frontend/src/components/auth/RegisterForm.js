@@ -42,7 +42,7 @@ export default function RegisterForm() {
       await register(formData);
       router.push('/');
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'already_exists') {
+      if (err instanceof ApiError && err.code === 'email_exists') {
         setError('An account with this email already exists.');
       } else if (err instanceof ApiError && err.code === 'validation_error') {
         setError(err.message);

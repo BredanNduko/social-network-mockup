@@ -7,14 +7,14 @@ import { NotificationProvider } from '../context/NotificationContext';
 
 function Layout({ children }) {
   const { loading } = useAuth();
-  if (loading) return <p>Loading...</p>;
+  if (loading) return <p className="loading-screen">Loading...</p>;
 
   return (
     <>
       <Navbar />
-      <div style={{ display: 'flex' }}>
+      <div className="layout">
         <Sidebar />
-        <main style={{ flex: 1 }}>{children}</main>
+        <div className="main-content">{children}</div>
       </div>
     </>
   );

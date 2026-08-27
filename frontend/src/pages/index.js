@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -9,43 +9,50 @@ export default function FeedPage() {
   const router = useRouter();
   const { user, loading: authLoading, isAuthenticated } = useAuth();
   const [posts, setPosts] = useState([]);
+  const [followers, setFollowers] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const fetchFeed = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get('/api/feed');
-      setPosts(res.posts || res.data || res || []);
+      const [feed, profile] = await Promise.all([
+        api.get('/api/feed'),
+        api.get(`/api/profile/${user.id}`),
+      ]);
+      setPosts(feed.posts || feed.data || feed || []);
+      setFollowers(profile.followers || []);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push('/login');
-    }
+    if (!authLoading && !isAuthenticated) router.push('/login');
   }, [authLoading, isAuthenticated, router]);
 
   useEffect(() => {
-    if (isAuthenticated) fetchFeed();
-  }, [isAuthenticated, fetchFeed]);
+    if (isAuthenticated && user?.id) fetchFeed();
+  }, [isAuthenticated, user?.id, fetchFeed]);
 
   if (authLoading || !isAuthenticated) return null;
 
   return (
-    <div className="feed-page">
+    <main className="content-column feed-page">
+      <div className="page-heading">
+        <p className="eyebrow">Your network</p>
+        <h1>Feed</h1>
+      </div>
       <CreatePostForm
-        followers={user.following || []}
-        onPostCreated={(newPost) => setPosts((prev) => [newPost, ...prev])}
+        followers={followers}
+        onPostCreated={(post) => setPosts((current) => [post, ...current])}
       />
       {loading ? (
         <p>Loading feed...</p>
       ) : posts.length === 0 ? (
-        <p>No posts yet. Be the first to post!</p>
+        <div className="empty-state"><p>No posts yet. Be the first to share something.</p></div>
       ) : (
         posts.map((post) => <PostCard key={post.id} post={post} />)
       )}
-    </div>
+    </main>
   );
 }

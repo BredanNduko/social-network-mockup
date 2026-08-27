@@ -34,7 +34,9 @@ async function request(path, options = {}) {
   }
 
   if (!res.ok) {
-    const error = json?.error || { code: 'unknown_error', message: 'Something went wrong' };
+    const error = typeof json?.error === 'string'
+      ? { code: 'request_error', message: json.error }
+      : json?.error || { code: 'unknown_error', message: 'Something went wrong' };
     throw new ApiError(error.code, error.message, res.status);
   }
 

@@ -4,56 +4,66 @@ import { api, mediaUrl } from '../../lib/api';
 
 export default function ProfileHeader({ profile, onProfileUpdate }) {
   const { user } = useAuth();
-  const [showConfirm, setShowConfirm] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [updating, setUpdating] = useState(false);
 
-  const isOwnProfile = user && user.id === profile.id;
+  const isOwnProfile = user && String(user.id) === String(profile.id);
 
-  const handleToggleVisibility = async () => {
+  async function toggleVisibility() {
     setUpdating(true);
     try {
-      const res = await api.patch('/api/profile/visibility', {
+      const response = await api.patch('/api/profile/visibility', {
         is_public: !profile.is_public,
       });
-      onProfileUpdate(res.data);
+      onProfileUpdate(response.data || response);
+      setConfirming(false);
     } finally {
       setUpdating(false);
-      setShowConfirm(false);
     }
-  };
+  }
 
   return (
-    <div>
-      {profile.avatar_path && <img src={mediaUrl(profile.avatar_path)} alt={`${profile.first_name}'s avatar`} width={96} height={96} />}
-      <h1>
-        {profile.first_name} {profile.last_name}
-      </h1>
-      {profile.nickname && <p>@{profile.nickname}</p>}
-      <p>{profile.email}</p>
-      <p>Born {profile.date_of_birth}</p>
-      {profile.about_me && <p>{profile.about_me}</p>}
-      <p>{profile.is_public ? 'Public profile' : 'Private profile'}</p>
+    <section className="profile-card">
+      <div className="profile-summary">
+        {profile.avatar_path ? (
+          <img className="avatar avatar-large" src={mediaUrl(profile.avatar_path)} alt="Profile avatar" />
+        ) : (
+          <div className="avatar avatar-large avatar-placeholder" aria-hidden="true">
+            {(profile.first_name || '?').charAt(0)}
+          </div>
+        )}
+        <div>
+          <p className="eyebrow">Profile</p>
+          <h1>{profile.first_name} {profile.last_name}</h1>
+          {profile.nickname && <p className="muted">@{profile.nickname}</p>}
+          <span className="status-pill">{profile.is_public ? 'Public profile' : 'Private profile'}</span>
+        </div>
+      </div>
+
+      <div className="profile-details">
+        {profile.email && <p><strong>Email:</strong> {profile.email}</p>}
+        {profile.date_of_birth && <p><strong>Date of birth:</strong> {new Date(profile.date_of_birth).toLocaleDateString()}</p>}
+        {profile.about_me && <p>{profile.about_me}</p>}
+      </div>
 
       {isOwnProfile && (
         <div>
-          <button onClick={() => setShowConfirm(true)} disabled={updating}>
-            Switch to {profile.is_public ? 'private' : 'public'}
+          <button className="button-secondary" onClick={() => setConfirming(true)} disabled={updating}>
+            Make profile {profile.is_public ? 'private' : 'public'}
           </button>
-          {showConfirm && (
-            <div role="dialog">
-              <p>
-                Are you sure you want to make your profile {profile.is_public ? 'private' : 'public'}?
-              </p>
-              <button onClick={handleToggleVisibility} disabled={updating}>
-                {updating ? 'Updating...' : 'Confirm'}
-              </button>
-              <button onClick={() => setShowConfirm(false)} disabled={updating}>
-                Cancel
-              </button>
+          {confirming && (
+            <div className="confirm-panel" role="dialog" aria-modal="true">
+              <p>Change this profile to {profile.is_public ? 'private' : 'public'}?</p>
+              <div className="button-row">
+                <button className="button-primary" onClick={toggleVisibility} disabled={updating}>
+                  {updating ? 'Saving...' : 'Confirm'}
+                </button>
+                <button className="button-secondary" onClick={() => setConfirming(false)} disabled={updating}>Cancel</button>
+              </div>
             </div>
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

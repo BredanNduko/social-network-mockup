@@ -4,44 +4,48 @@ import { useSocket } from '../../context/SocketContext';
 import MessageInput from './MessageInput';
 
 export default function GroupChatWindow({ group }) {
-	const { connected, sendMessage, subscribe } = useSocket();
-	const [messages, setMessages] = useState([]);
-	const [error, setError] = useState(null);
+  const { connected, sendMessage, subscribe } = useSocket();
+  const [messages, setMessages] = useState([]);
+  const [error, setError] = useState(null);
 
-	useEffect(() => {
-		if (!group) return undefined;
-		setMessages([]);
-		setError(null);
-		api.get(`/api/chat/groups/${group.id}`)
-			.then((data) => setMessages(data.messages || []))
-			.catch((err) => setError(err.message));
-		return subscribe((message) => {
-			if (message.type === 'group_message' && String(message.data.group_id) === String(group.id)) {
-				setMessages((previous) => [...previous, message.data]);
-			}
-		});
-	}, [group, subscribe]);
+  useEffect(() => {
+    if (!group) return undefined;
+    setError(null);
+    api.get(`/api/chat/groups/${group.id}`)
+      .then((data) => setMessages(data.messages || []))
+      .catch((err) => setError(err.message));
 
-	function send(content) {
-		try {
-			if (connected) {
-				sendMessage({ type: 'group_message', group_id: String(group.id), content });
-			} else {
-				api.post(`/api/chat/groups/${group.id}`, { content }).then((message) => setMessages((previous) => [...previous, message]));
-			}
-		} catch (err) {
-			setError(err.message);
-		}
-	}
+    return subscribe((message) => {
+      if (message.type === 'group_message' && String(message.data.group_id) === String(group.id)) {
+        setMessages((current) => current.some((existing) => existing.id === message.data.id) ? current : [...current, message.data]);
+      }
+    });
+  }, [group, subscribe]);
 
-	if (!group) return <p>Select a group room to start chatting.</p>;
-	return (
-		<section>
-			<h2>{group.title}</h2>
-			{error && <p role="alert">{error}</p>}
-			<ul>{messages.map((message) => <li key={message.id}>{message.content}</li>)}</ul>
-			<MessageInput onSend={send} />
-			<small>{connected ? 'Connected' : 'Using standard delivery'}</small>
-		</section>
-	);
+  async function send(content) {
+    setError(null);
+    try {
+      if (connected) {
+        sendMessage({ type: 'group_message', group_id: String(group.id), content });
+      } else {
+        const message = await api.post(`/api/chat/groups/${group.id}`, { content });
+        setMessages((current) => [...current, message]);
+      }
+    } catch (err) {
+      setError(err.message || 'Could not send the message.');
+    }
+  }
+
+  if (!group) return <p className="muted">Select a group room to start chatting.</p>;
+
+  return (
+    <div>
+      {error && <p className="error-message" role="alert">{error}</p>}
+      <ul className="chat-messages">
+        {messages.map((message) => <li className="chat-message" key={message.id}>{message.content}</li>)}
+      </ul>
+      <MessageInput onSend={send} />
+      <p className="chat-status">{connected ? 'Live WebSocket connection' : 'HTTP delivery'}</p>
+    </div>
+  );
 }

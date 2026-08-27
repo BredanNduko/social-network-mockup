@@ -1,6 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { api } from '../../lib/api';
-import { mediaUrl } from '../../lib/api';
+import { useCallback, useEffect, useState } from 'react';
+import { api, mediaUrl } from '../../lib/api';
 
 export default function CommentSection({ postId }) {
   const [comments, setComments] = useState([]);
@@ -8,73 +7,65 @@ export default function CommentSection({ postId }) {
   const [content, setContent] = useState('');
   const [image, setImage] = useState(null);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
 
   const fetchComments = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get(`/api/posts/${postId}/comments`);
-      setComments(res.comments || res.data || res || []);
+      const response = await api.get(`/api/posts/${postId}/comments`);
+      setComments(response.comments || response.data || response || []);
+    } catch (err) {
+      setError(err.message || 'Could not load comments.');
     } finally {
       setLoading(false);
     }
   }, [postId]);
 
-  useEffect(() => {
-    fetchComments();
-  }, [fetchComments]);
+  useEffect(() => { fetchComments(); }, [fetchComments]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  async function handleSubmit(event) {
+    event.preventDefault();
     if (!content.trim() && !image) return;
-
     setSubmitting(true);
+    setError(null);
     const formData = new FormData();
-    formData.append('content', content);
+    formData.append('content', content.trim());
     if (image) formData.append('image', image);
-
     try {
       await api.post(`/api/posts/${postId}/comments`, formData);
       setContent('');
       setImage(null);
-      fetchComments();
+      await fetchComments();
+    } catch (err) {
+      setError(err.message || 'Could not create comment.');
     } finally {
       setSubmitting(false);
     }
-  };
+  }
 
   return (
-    <div>
-      {loading ? (
-        <p>Loading comments...</p>
-      ) : (
-        <ul>
-          {comments.map((c) => (
-            <li key={c.id}>
-              <strong>
-                {c.author?.first_name || `User ${c.author_id}`}
-                {c.author?.last_name ? ` ${c.author.last_name}` : ''}
-              </strong>
-              <p>{c.content}</p>
-              {c.image_path && <img src={mediaUrl(c.image_path)} alt="Comment attachment" width={200} />}
+    <div className="comment-section">
+      {loading ? <p className="muted">Loading comments...</p> : (
+        <ul className="clean-list">
+          {comments.map((comment) => (
+            <li key={comment.id} className="list-row">
+              <div>
+                <strong>{comment.author ? `${comment.author.first_name} ${comment.author.last_name}` : `User ${comment.author_id}`}</strong>
+                <p className="post-content">{comment.content}</p>
+                {comment.image_path && <img className="post-image" src={mediaUrl(comment.image_path)} alt="Comment attachment" />}
+              </div>
             </li>
           ))}
         </ul>
       )}
-
       <form onSubmit={handleSubmit}>
-        <textarea
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          placeholder="Write a comment..."
-        />
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/gif"
-          onChange={(e) => setImage(e.target.files[0] || null)}
-        />
-        <button type="submit" disabled={submitting}>
-          {submitting ? 'Posting...' : 'Comment'}
-        </button>
+        <label>
+          Comment
+          <textarea value={content} onChange={(event) => setContent(event.target.value)} placeholder="Write a comment..." />
+        </label>
+        <input type="file" accept="image/jpeg,image/png,image/gif" onChange={(event) => setImage(event.target.files[0] || null)} />
+        {error && <p className="error-message">{error}</p>}
+        <button className="button-primary" type="submit" disabled={submitting}>{submitting ? 'Posting...' : 'Comment'}</button>
       </form>
     </div>
   );

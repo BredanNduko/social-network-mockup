@@ -3,112 +3,105 @@ import Link from 'next/link';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../lib/api';
 
-export default function FollowList({ profile, followers, following, onFollowChange }) {
+export default function FollowList({ profile, followers = [], following = [], pendingFollowers = [], onFollowChange }) {
   const { user } = useAuth();
-  const [showUnfollowConfirm, setShowUnfollowConfirm] = useState(false);
+  const [confirmUnfollow, setConfirmUnfollow] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const isOwnProfile = user && user.id === profile.id;
-  const isFollowing = followers.some((f) => String(f.id) === String(user?.id));
-  const pendingRequest = followers.find((f) => f.id === user?.id && f.status === 'pending');
+  const isOwnProfile = user && String(user.id) === String(profile.id);
+  const isFollowing = followers.some((item) => String(item.id) === String(user?.id));
 
-  const handleFollow = async () => {
+  async function follow() {
     setBusy(true);
     try {
       await api.post(`/api/follow/${profile.id}`);
-      onFollowChange();
+      onFollowChange?.();
     } finally {
       setBusy(false);
     }
-  };
+  }
 
-  const handleUnfollow = async () => {
+  async function unfollow() {
     setBusy(true);
     try {
       await api.delete(`/api/follow/${profile.id}`);
-      onFollowChange();
+      onFollowChange?.();
     } finally {
       setBusy(false);
-      setShowUnfollowConfirm(false);
+      setConfirmUnfollow(false);
     }
-  };
+  }
 
-  const handleRespondToRequest = async (followerId, accept) => {
+  async function decideRequest(followerId, action) {
     setBusy(true);
     try {
-      await api.post(`/api/follow/${followerId}/${accept ? 'accept' : 'decline'}`);
-      onFollowChange();
+      await api.post(`/api/follow/${followerId}/${action}`);
+      onFollowChange?.();
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   return (
-    <div>
+    <section className="follow-section">
       {!isOwnProfile && (
-        <div>
+        <div className="follow-action">
           {isFollowing ? (
             <>
-              <button onClick={() => setShowUnfollowConfirm(true)} disabled={busy}>
-                Unfollow
-              </button>
-              {showUnfollowConfirm && (
-                <div role="dialog">
-                  <p>Unfollow {profile.first_name}?</p>
-                  <button onClick={handleUnfollow} disabled={busy}>
-                    {busy ? 'Unfollowing...' : 'Confirm'}
-                  </button>
-                  <button onClick={() => setShowUnfollowConfirm(false)} disabled={busy}>
-                    Cancel
-                  </button>
+              <button className="button-secondary" onClick={() => setConfirmUnfollow(true)} disabled={busy}>Unfollow</button>
+              {confirmUnfollow && (
+                <div className="confirm-panel" role="dialog" aria-modal="true">
+                  <p>Stop following {profile.first_name} {profile.last_name}?</p>
+                  <div className="button-row">
+                    <button className="button-danger" onClick={unfollow} disabled={busy}>Confirm unfollow</button>
+                    <button className="button-secondary" onClick={() => setConfirmUnfollow(false)} disabled={busy}>Cancel</button>
+                  </div>
                 </div>
               )}
             </>
-          ) : pendingRequest ? (
-            <button disabled>Request sent</button>
           ) : (
-            <button onClick={handleFollow} disabled={busy}>
-              Follow
+            <button className="button-primary" onClick={follow} disabled={busy}>
+              {busy ? 'Sending...' : profile.is_public ? 'Follow' : 'Request to follow'}
             </button>
           )}
         </div>
       )}
 
-      <section>
-        <h2>Followers ({followers.length})</h2>
-        <ul>
-          {followers.map((f) => (
-            <li key={f.id}>
-              <Link href={`/profile/${f.id}`}>
-                {f.first_name} {f.last_name}
-              </Link>
-              {isOwnProfile && f.status === 'pending' && (
-                <>
-                  <button onClick={() => handleRespondToRequest(f.id, true)} disabled={busy}>
-                    Accept
-                  </button>
-                  <button onClick={() => handleRespondToRequest(f.id, false)} disabled={busy}>
-                    Decline
-                  </button>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
+      {isOwnProfile && pendingFollowers.length > 0 && (
+        <div className="list-card">
+          <h2>Follow requests ({pendingFollowers.length})</h2>
+          <ul className="clean-list">
+            {pendingFollowers.map((item) => (
+              <li key={item.id} className="list-row">
+                <Link href={`/profile/${item.id}`}>{item.first_name} {item.last_name}</Link>
+                <div className="button-row">
+                  <button className="button-primary" onClick={() => decideRequest(item.id, 'accept')} disabled={busy}>Accept</button>
+                  <button className="button-secondary" onClick={() => decideRequest(item.id, 'decline')} disabled={busy}>Decline</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
-      <section>
-        <h2>Following ({following.length})</h2>
-        <ul>
-          {following.map((f) => (
-            <li key={f.id}>
-              <Link href={`/profile/${f.id}`}>
-                {f.first_name} {f.last_name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </div>
+      <div className="follow-columns">
+        <div className="list-card">
+          <h2>Followers ({followers.length})</h2>
+          {followers.length === 0 ? <p className="muted">No followers yet.</p> : (
+            <ul className="clean-list">
+              {followers.map((item) => <li key={item.id}><Link href={`/profile/${item.id}`}>{item.first_name} {item.last_name}</Link></li>)}
+            </ul>
+          )}
+        </div>
+        <div className="list-card">
+          <h2>Following ({following.length})</h2>
+          {following.length === 0 ? <p className="muted">Not following anyone yet.</p> : (
+            <ul className="clean-list">
+              {following.map((item) => <li key={item.id}><Link href={`/profile/${item.id}`}>{item.first_name} {item.last_name}</Link></li>)}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

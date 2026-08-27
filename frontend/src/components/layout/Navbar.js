@@ -7,26 +7,28 @@ export default function Navbar() {
   const { user, logout, isAuthenticated } = useAuth();
   const router = useRouter();
 
-  const handleLogout = async () => {
+  async function handleLogout() {
     await logout();
     router.push('/login');
-  };
+  }
 
   return (
-    <nav>
-      <Link href="/">social-network</Link>
-      {isAuthenticated ? (
-        <div>
-          <NotificationBell />
-          <Link href={`/profile/${user.id}`}>{user.first_name}</Link>
-          <button onClick={handleLogout}>Log out</button>
-        </div>
-      ) : (
-        <div>
-          <Link href="/login">Log in</Link>
-          <Link href="/register">Register</Link>
-        </div>
-      )}
-    </nav>
+    <header className="site-nav">
+      <Link className="site-brand" href="/">social-network</Link>
+      <div className="site-nav-actions">
+        {isAuthenticated ? (
+          <>
+            <NotificationBell />
+            <Link href={`/profile/${user.id}`}>{user.first_name}</Link>
+            <button className="button-secondary" onClick={handleLogout}>Log out</button>
+          </>
+        ) : (
+          <>
+            <Link href="/login">Log in</Link>
+            <Link href="/register">Register</Link>
+          </>
+        )}
+      </div>
+    </header>
   );
 }
