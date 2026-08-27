@@ -12,7 +12,6 @@ export default function Sidebar() {
         <Link href="/">Feed</Link>
         <Link href="/groups">Groups</Link>
         <Link href="/chat">Chat</Link>
-        <Link href="/notifications">Notifications</Link>
       </nav>
     </aside>
   );

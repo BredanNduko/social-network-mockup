@@ -41,6 +41,38 @@ nav a:first-child {
   font-weight: 700;
 }
 
+.notification-bell {
+  position: relative;
+  display: inline-flex;
+  width: 2.25rem;
+  height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 1.35rem;
+}
+
+.notification-bell:hover,
+.notification-bell:focus-visible {
+  color: #ffd166;
+}
+
+.notification-badge {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.35rem;
+  min-width: 1.15rem;
+  padding: 0.1rem 0.25rem;
+  border-radius: 999px;
+  color: #fff;
+  background: #e4572e;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: .7rem;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+}
+
 main,
 body > div > div > main {
   width: min(100% - 2rem, 960px);
