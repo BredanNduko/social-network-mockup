@@ -43,10 +43,16 @@ func (h *NotificationHandler) CreateNotification(userID, notificationType string
 		return err
 	}
 
+	payloadJSON := person3PayloadString(payload)
 	_, err = h.DB.Exec(`
 		INSERT INTO notifications (id, user_id, type, payload, is_read, created_at)
 		VALUES (?, ?, ?, ?, 0, ?)
-	`, id, userID, notificationType, person3PayloadString(payload), time.Now().UTC())
+	`, id, userID, notificationType, payloadJSON, time.Now().UTC())
+	if err == nil && h.Hub != nil {
+		h.Hub.SendToUser(userID, ws.EncodeEnvelope("notification", models.Notification{
+			ID: id, UserID: userID, Type: notificationType, Payload: payloadJSON, CreatedAt: time.Now().UTC(),
+		}))
+	}
 	return err
 }
 

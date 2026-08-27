@@ -63,16 +63,18 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	events := handlers.NewEventHandler(db, notifications)
 	mux.HandleFunc("POST /api/groups/{id}/events", events.Create)
 	mux.HandleFunc("GET /api/groups/{id}/events", events.List)
+	mux.HandleFunc("GET /api/groups/{id}/posts", posts.GetGroupPosts)
 	mux.HandleFunc("POST /api/events/{id}/rsvp", events.RSVP)
 
-	chat := handlers.NewChatHandler(db)
+	chat := handlers.NewChatHandler(db, notifications)
 	mux.HandleFunc("GET /api/chat/private/{id}", chat.PrivateHistory)
 	mux.HandleFunc("POST /api/chat/private", chat.SendPrivate)
 	mux.HandleFunc("GET /api/chat/groups/{id}", chat.GroupHistory)
 	mux.HandleFunc("POST /api/chat/groups/{id}", chat.SendGroup)
 
 	hub := ws.NewHub()
-	mux.Handle("/ws", ws.NewHandler(db, hub))
+	notifications.SetHub(hub)
+	mux.Handle("/ws", ws.NewHandler(db, hub, notifications))
 	protected := middleware.RequireAuth(sessions, mux)
 	return middleware.LoggingAndCORS(protected)
 }

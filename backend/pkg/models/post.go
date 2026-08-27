@@ -28,13 +28,14 @@ func (p PostPrivacy) Valid() bool {
 
 // Post represents a single feed post.
 type Post struct {
-	ID        int64       `json:"id"`
-	AuthorID  int64       `json:"author_id"`
+	ID        int64          `json:"id"`
+	AuthorID  int64          `json:"author_id"`
 	Author    *PublicProfile `json:"author,omitempty"`
-	Content   string      `json:"content"`
-	ImagePath string      `json:"image_path,omitempty"`
-	Privacy   PostPrivacy `json:"privacy"`
-	CreatedAt time.Time   `json:"created_at"`
+	GroupID   string         `json:"group_id,omitempty"`
+	Content   string         `json:"content"`
+	ImagePath string         `json:"image_path,omitempty"`
+	Privacy   PostPrivacy    `json:"privacy"`
+	CreatedAt time.Time      `json:"created_at"`
 
 	// Audience is only populated by handlers when Privacy == private and
 	// the requester is entitled to see the full audience list (e.g. the

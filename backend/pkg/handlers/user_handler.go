@@ -225,14 +225,14 @@ func (h *UserHandler) fullProfile(r *http.Request, user *models.User) (models.Fu
 		profile.Following = append(profile.Following, following)
 	}
 	rows.Close()
-	rows, err = h.DB.QueryContext(r.Context(), `SELECT id, author_id, content, COALESCE(image_path, ''), privacy, created_at FROM posts WHERE author_id = ? ORDER BY created_at DESC`, user.ID)
+	rows, err = h.DB.QueryContext(r.Context(), `SELECT id, author_id, COALESCE(group_id, ''), content, COALESCE(image_path, ''), privacy, created_at FROM posts WHERE author_id = ? ORDER BY created_at DESC`, user.ID)
 	if err != nil {
 		return profile, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var post models.Post
-		if err := rows.Scan(&post.ID, &post.AuthorID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt); err != nil {
+		if err := rows.Scan(&post.ID, &post.AuthorID, &post.GroupID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt); err != nil {
 			return profile, err
 		}
 		post.Author = publicProfilePointer(user)

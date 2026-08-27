@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/middleware"
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
@@ -43,7 +44,15 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	content := r.FormValue("content")
+	groupID := strings.TrimSpace(r.FormValue("group_id"))
 	privacy := models.PostPrivacy(r.FormValue("privacy"))
+	if groupID != "" {
+		if !isGroupMember(r.Context(), h.DB, groupID, authorID) {
+			httpError(w, http.StatusForbidden, "group membership required")
+			return
+		}
+		privacy = models.PostPrivacyPublic
+	}
 	if !privacy.Valid() {
 		httpError(w, http.StatusBadRequest, "privacy must be one of: public, almost_private, private")
 		return
@@ -89,8 +98,8 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback() //nolint:errcheck // no-op once committed
 
 	res, err := tx.ExecContext(r.Context(),
-		`INSERT INTO posts (author_id, content, image_path, privacy) VALUES (?, ?, NULLIF(?, ''), ?)`,
-		authorID, content, imagePath, privacy,
+		`INSERT INTO posts (author_id, group_id, content, image_path, privacy) VALUES (?, NULLIF(?, ''), ?, NULLIF(?, ''), ?)`,
+		authorID, groupID, content, imagePath, privacy,
 	)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "failed to create post")
@@ -132,6 +141,7 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		ID:        postID,
 		AuthorID:  authorID,
 		Author:    publicProfilePointer(author),
+		GroupID:   groupID,
 		Content:   content,
 		ImagePath: imagePath,
 		Privacy:   privacy,
@@ -153,17 +163,17 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 	limit, offset := pageParams(r, maxFeedPageSize)
 
 	rows, err := h.DB.QueryContext(r.Context(), `
-		SELECT DISTINCT p.id, p.author_id, p.content, COALESCE(p.image_path, ''), p.privacy, p.created_at,
+		SELECT DISTINCT p.id, p.author_id, COALESCE(p.group_id, ''), p.content, COALESCE(p.image_path, ''), p.privacy, p.created_at,
 		       u.id, u.first_name, u.last_name, COALESCE(u.nickname, ''),
 		       COALESCE(u.avatar_path, ''), u.is_public
 		  FROM posts p
 		  JOIN users u ON u.id = p.author_id
 		  LEFT JOIN post_audience pa ON pa.post_id = p.id AND pa.allowed_user_id = ?
 		  LEFT JOIN followers f ON f.follower_id = ? AND f.followee_id = p.author_id AND f.status = 'accepted'
-		 WHERE p.author_id = ?
+		 WHERE p.group_id IS NULL AND (p.author_id = ?
 		    OR p.privacy = 'public'
 		    OR (p.privacy = 'almost_private' AND f.follower_id IS NOT NULL)
-		    OR (p.privacy = 'private' AND pa.allowed_user_id IS NOT NULL)
+		    OR (p.privacy = 'private' AND pa.allowed_user_id IS NOT NULL))
 		 ORDER BY p.created_at DESC
 		 LIMIT ? OFFSET ?`,
 		viewerID, viewerID, viewerID, limit, offset,
@@ -178,7 +188,7 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p models.Post
 		var author models.PublicProfile
-		if err := rows.Scan(&p.ID, &p.AuthorID, &p.Content, &p.ImagePath, &p.Privacy, &p.CreatedAt,
+		if err := rows.Scan(&p.ID, &p.AuthorID, &p.GroupID, &p.Content, &p.ImagePath, &p.Privacy, &p.CreatedAt,
 			&author.ID, &author.FirstName, &author.LastName, &author.Nickname,
 			&author.AvatarPath, &author.IsPublic); err != nil {
 			httpError(w, http.StatusInternalServerError, "failed to read feed")
@@ -193,6 +203,40 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeJSON(w, http.StatusOK, posts)
+}
+
+// GetGroupPosts returns posts visible only to members of the requested group.
+func (h *PostHandler) GetGroupPosts(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := middleware.UserIDFromContext(r.Context())
+	groupID := strings.TrimSpace(r.PathValue("id"))
+	if !ok || groupID == "" || !isGroupMember(r.Context(), h.DB, groupID, viewerID) {
+		httpError(w, http.StatusForbidden, "group membership required")
+		return
+	}
+	rows, err := h.DB.QueryContext(r.Context(), `
+		SELECT p.id, p.author_id, p.group_id, p.content, COALESCE(p.image_path, ''), p.privacy, p.created_at,
+		       u.id, u.first_name, u.last_name, COALESCE(u.nickname, ''), COALESCE(u.avatar_path, ''), u.is_public
+		FROM posts p JOIN users u ON u.id = p.author_id
+		WHERE p.group_id = ? ORDER BY p.created_at DESC`, groupID)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to load group posts")
+		return
+	}
+	defer rows.Close()
+	posts := make([]models.Post, 0)
+	for rows.Next() {
+		var post models.Post
+		var author models.PublicProfile
+		if err := rows.Scan(&post.ID, &post.AuthorID, &post.GroupID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt,
+			&author.ID, &author.FirstName, &author.LastName, &author.Nickname, &author.AvatarPath, &author.IsPublic); err != nil {
+			httpError(w, http.StatusInternalServerError, "failed to read group posts")
+			return
+		}
+		author.IsPrivate = !author.IsPublic
+		post.Author = &author
+		posts = append(posts, post)
+	}
 	writeJSON(w, http.StatusOK, posts)
 }
 
@@ -240,10 +284,10 @@ func (h *PostHandler) GetPost(w http.ResponseWriter, r *http.Request) {
 func getPostByID(ctx context.Context, db *sql.DB, id int64) (*models.Post, error) {
 	var p models.Post
 	err := db.QueryRowContext(ctx, `
-		SELECT id, author_id, content, COALESCE(image_path, ''), privacy, created_at
+		SELECT id, author_id, COALESCE(group_id, ''), content, COALESCE(image_path, ''), privacy, created_at
 		  FROM posts
 		 WHERE id = ?`, id,
-	).Scan(&p.ID, &p.AuthorID, &p.Content, &p.ImagePath, &p.Privacy, &p.CreatedAt)
+	).Scan(&p.ID, &p.AuthorID, &p.GroupID, &p.Content, &p.ImagePath, &p.Privacy, &p.CreatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -255,6 +299,9 @@ func getPostByID(ctx context.Context, db *sql.DB, id int64) (*models.Post, error
 // GetPost and the comment handlers, since comment visibility follows post
 // visibility.
 func canViewPost(ctx context.Context, db *sql.DB, viewerID int64, post *models.Post) (bool, error) {
+	if post.GroupID != "" {
+		return isGroupMember(ctx, db, post.GroupID, viewerID), nil
+	}
 	if post.Privacy == models.PostPrivacyPublic || (viewerID != 0 && post.AuthorID == viewerID) {
 		return true, nil
 	}
@@ -275,6 +322,12 @@ func canViewPost(ctx context.Context, db *sql.DB, viewerID int64, post *models.P
 	default:
 		return false, nil
 	}
+}
+
+func isGroupMember(ctx context.Context, db *sql.DB, groupID string, userID int64) bool {
+	var exists bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ?)`, groupID, userID).Scan(&exists)
+	return err == nil && exists
 }
 
 // singleUploadedFile returns the first file for the given multipart form
