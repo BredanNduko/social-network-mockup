@@ -1,1 +1,11 @@
--- Person1: rollback for 000015_seed_demo_data
+DELETE FROM notifications WHERE id = 'demo-notification-0001';
+DELETE FROM group_messages WHERE id = 'demo-group-message-0001';
+DELETE FROM messages WHERE id = 'demo-message-0001';
+DELETE FROM event_responses WHERE event_id = 'demo-event-0001';
+DELETE FROM events WHERE id = 'demo-event-0001';
+DELETE FROM group_members WHERE group_id = 'demo-group-0001';
+DELETE FROM groups WHERE id = 'demo-group-0001';
+DELETE FROM post_audience WHERE post_id IN (SELECT id FROM posts WHERE author_id IN ('1000000000000001','1000000000000002','1000000000000003'));
+DELETE FROM posts WHERE author_id IN ('1000000000000001','1000000000000002','1000000000000003');
+DELETE FROM followers WHERE follower_id IN ('1000000000000001','1000000000000002','1000000000000003') OR followee_id IN ('1000000000000001','1000000000000002','1000000000000003');
+DELETE FROM users WHERE id IN ('1000000000000001','1000000000000002','1000000000000003');
