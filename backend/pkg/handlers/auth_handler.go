@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,11 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		utils.Error(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
+	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
+	input.FirstName = strings.TrimSpace(input.FirstName)
+	input.LastName = strings.TrimSpace(input.LastName)
+	input.Nickname = strings.TrimSpace(input.Nickname)
+	input.AboutMe = strings.TrimSpace(input.AboutMe)
 	if err := utils.Required(input.Email, input.Password, input.FirstName, input.LastName, input.DateOfBirth); err != nil {
 		utils.Error(w, http.StatusBadRequest, "validation_error", err.Error())
 		return
@@ -83,13 +89,27 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	if input.IsPublic != nil && !*input.IsPublic {
 		public = 0
 	}
-	_, err = h.DB.Exec(`INSERT INTO users (id,email,password_hash,first_name,last_name,dob,nickname,about_me,is_public) VALUES (?,?,?,?,?,?,?,?,?)`, id, strings.ToLower(input.Email), hash, input.FirstName, input.LastName, input.DateOfBirth, input.Nickname, input.AboutMe, public)
+	var avatarPath string
+	if r.MultipartForm != nil {
+		if file := singleUploadedFile(r, "avatar"); file != nil {
+			avatarPath, err = utils.SaveUpload(file)
+			if err != nil {
+				utils.Error(w, http.StatusBadRequest, "invalid_avatar", err.Error())
+				return
+			}
+		}
+	}
+
+	_, err = h.DB.Exec(`INSERT INTO users (id,email,password_hash,first_name,last_name,dob,nickname,about_me,avatar_path,is_public) VALUES (?,?,?,?,?,?,?,?,?,?)`, id, input.Email, hash, input.FirstName, input.LastName, input.DateOfBirth, input.Nickname, input.AboutMe, avatarPath, public)
 	if err != nil {
+		if avatarPath != "" {
+			_ = os.Remove(avatarPath)
+		}
 		utils.Error(w, http.StatusInternalServerError, "database_error", "failed to create user")
 		return
 	}
 	dateOfBirth, _ := time.Parse("2006-01-02", input.DateOfBirth)
-	user := models.User{ID: id, Email: strings.ToLower(input.Email), FirstName: input.FirstName, LastName: input.LastName, DateOfBirth: dateOfBirth, Nickname: input.Nickname, AboutMe: input.AboutMe, IsPublic: public == 1, IsPrivate: public == 0}
+	user := models.User{ID: id, Email: input.Email, FirstName: input.FirstName, LastName: input.LastName, DateOfBirth: dateOfBirth, Nickname: input.Nickname, AboutMe: input.AboutMe, AvatarPath: avatarPath, IsPublic: public == 1, IsPrivate: public == 0}
 	if err = h.Sessions.Create(strconv.FormatInt(id, 10), w); err != nil {
 		utils.Error(w, http.StatusInternalServerError, "session_error", "failed to create session")
 		return
@@ -103,14 +123,25 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		utils.Error(w, http.StatusBadRequest, "invalid_request", "invalid JSON body")
 		return
 	}
+	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
 	var hash string
 	var user models.User
 	var public int
-	err := h.DB.QueryRow(`SELECT id,email,password_hash,first_name,last_name,dob,COALESCE(avatar_path, ''),COALESCE(nickname, ''),COALESCE(about_me, ''),is_public,created_at FROM users WHERE email = ?`, strings.ToLower(strings.TrimSpace(input.Email))).Scan(&user.ID, &user.Email, &hash, &user.FirstName, &user.LastName, &user.DateOfBirth, &user.AvatarPath, &user.Nickname, &user.AboutMe, &public, &user.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) || auth.ComparePassword(hash, input.Password) != nil {
+	var dateOfBirth string
+	err := h.DB.QueryRow(`SELECT id,email,password_hash,first_name,last_name,dob,COALESCE(avatar_path, ''),COALESCE(nickname, ''),COALESCE(about_me, ''),is_public,created_at FROM users WHERE email = ?`, input.Email).Scan(&user.ID, &user.Email, &hash, &user.FirstName, &user.LastName, &dateOfBirth, &user.AvatarPath, &user.Nickname, &user.AboutMe, &public, &user.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
 		utils.Error(w, http.StatusUnauthorized, "invalid_credentials", "invalid email or password")
 		return
 	}
+	if err != nil {
+		utils.Error(w, http.StatusInternalServerError, "database_error", "failed to load user")
+		return
+	}
+	if auth.ComparePassword(hash, input.Password) != nil {
+		utils.Error(w, http.StatusUnauthorized, "invalid_credentials", "invalid email or password")
+		return
+	}
+	user.DateOfBirth, _ = time.Parse("2006-01-02", dateOfBirth)
 	user.IsPublic = public != 0
 	user.IsPrivate = !user.IsPublic
 	if err = h.Sessions.Create(strconv.FormatInt(user.ID, 10), w); err != nil {

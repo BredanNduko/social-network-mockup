@@ -18,6 +18,7 @@ import (
 // tests and alternate deployments can override it before calling
 // SaveUpload.
 var UploadDir = "uploads"
+
 // allowedUploadTypes maps sniffed MIME types to the file extension we store
 // them with. Only these image formats are accepted for post/comment/avatar
 // uploads.
