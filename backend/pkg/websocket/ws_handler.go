@@ -12,17 +12,12 @@ import (
 )
 
 type Handler struct {
-	DB            *sql.DB
-	Hub           *Hub
-	Notifications notificationCreator
+	DB  *sql.DB
+	Hub *Hub
 }
 
-type notificationCreator interface {
-	CreateNotification(userID, notificationType string, payload any) error
-}
-
-func NewHandler(db *sql.DB, hub *Hub, notifications notificationCreator) *Handler {
-	return &Handler{DB: db, Hub: hub, Notifications: notifications}
+func NewHandler(db *sql.DB, hub *Hub) *Handler {
+	return &Handler{DB: db, Hub: hub}
 }
 
 type incomingMessage struct {
@@ -113,11 +108,6 @@ func (h *Handler) handlePrivateMessage(client *Client, msg incomingMessage) {
 	})
 	h.Hub.SendToUser(msg.RecipientID, payload)
 	client.Send(payload)
-	if h.Notifications != nil {
-		_ = h.Notifications.CreateNotification(msg.RecipientID, "private_message", map[string]string{
-			"sender_id": client.UserID, "message_id": id,
-		})
-	}
 }
 
 func (h *Handler) handleGroupMessage(client *Client, msg incomingMessage) {
@@ -146,19 +136,19 @@ func (h *Handler) handleGroupMessage(client *Client, msg incomingMessage) {
 		"id": id, "group_id": msg.GroupID, "sender_id": client.UserID,
 		"content": msg.Content, "created_at": now,
 	})
-	h.Hub.SendToGroup(msg.GroupID, payload)
-	if h.Notifications != nil {
-		rows, err := h.DB.Query(`SELECT user_id FROM group_members WHERE group_id = ? AND user_id <> ?`, msg.GroupID, client.UserID)
-		if err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var userID string
-				if rows.Scan(&userID) == nil {
-					_ = h.Notifications.CreateNotification(userID, "group_message", map[string]string{
-						"group_id": msg.GroupID, "sender_id": client.UserID, "message_id": id,
-					})
-				}
-			}
+	h.sendToGroupMembers(msg.GroupID, payload)
+}
+
+func (h *Handler) sendToGroupMembers(groupID string, message []byte) {
+	rows, err := h.DB.Query(`SELECT user_id FROM group_members WHERE group_id = ?`, groupID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var userID string
+		if err := rows.Scan(&userID); err == nil {
+			h.Hub.SendToUser(userID, message)
 		}
 	}
 }
@@ -190,8 +180,9 @@ func (h *Handler) canPrivateChat(userID, otherID string) bool {
 	err := h.DB.QueryRow(`
 		SELECT EXISTS(
 			SELECT 1 FROM followers
-			WHERE (follower_id = ? AND followee_id = ?)
-			   OR (follower_id = ? AND followee_id = ?)
+			WHERE status = 'accepted'
+			  AND ((follower_id = ? AND followee_id = ?)
+			   OR (follower_id = ? AND followee_id = ?))
 		)
 	`, userID, otherID, otherID, userID).Scan(&exists)
 	return err == nil && exists
