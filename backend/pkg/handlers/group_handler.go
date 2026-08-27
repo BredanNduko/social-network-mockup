@@ -94,27 +94,34 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *GroupHandler) List(w http.ResponseWriter, r *http.Request) {
-	if _, err := auth.GetUserFromRequest(r); err != nil {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	userID := fmt.Sprint(user.ID)
 
 	var rows *sql.Rows
-	var err error
 	if q == "" {
 		rows, err = h.DB.Query(`
-			SELECT id, title, description, creator_id, created_at
-			FROM groups ORDER BY created_at DESC
-		`)
+			SELECT g.id, g.title, g.description, g.creator_id, g.created_at,
+			       (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id),
+			       EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id = g.id AND gm.user_id = ?),
+			       EXISTS(SELECT 1 FROM group_invitations gi WHERE gi.group_id = g.id AND gi.invited_user_id = ? AND gi.type = 'join_request' AND gi.status = 'pending')
+			FROM groups g ORDER BY g.created_at DESC
+		`, userID, userID)
 	} else {
 		like := "%" + q + "%"
 		rows, err = h.DB.Query(`
-			SELECT id, title, description, creator_id, created_at
-			FROM groups
+			SELECT g.id, g.title, g.description, g.creator_id, g.created_at,
+			       (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id),
+			       EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id = g.id AND gm.user_id = ?),
+			       EXISTS(SELECT 1 FROM group_invitations gi WHERE gi.group_id = g.id AND gi.invited_user_id = ? AND gi.type = 'join_request' AND gi.status = 'pending')
+			FROM groups g
 			WHERE title LIKE ? OR description LIKE ?
 			ORDER BY created_at DESC
-		`, like, like)
+		`, userID, userID, like, like)
 	}
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to load groups")
@@ -122,14 +129,20 @@ func (h *GroupHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	groups := make([]models.Group, 0)
+	groups := make([]any, 0)
 	for rows.Next() {
 		var g models.Group
-		if err := rows.Scan(&g.ID, &g.Title, &g.Description, &g.CreatorID, &g.CreatedAt); err != nil {
+		var memberCount int
+		var isMember, isPending bool
+		if err := rows.Scan(&g.ID, &g.Title, &g.Description, &g.CreatorID, &g.CreatedAt, &memberCount, &isMember, &isPending); err != nil {
 			person3Error(w, http.StatusInternalServerError, "failed to read groups")
 			return
 		}
-		groups = append(groups, g)
+		groups = append(groups, map[string]any{
+			"id": g.ID, "title": g.Title, "description": g.Description,
+			"creator_id": g.CreatorID, "created_at": g.CreatedAt,
+			"member_count": memberCount, "is_member": isMember, "is_pending": isPending,
+		})
 	}
 	if err := rows.Err(); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to read groups")
@@ -285,8 +298,7 @@ func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/groups/"), "/join")
-	id = strings.Trim(id, "/")
+	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" || !h.groupExists(id) {
 		person3Error(w, http.StatusNotFound, "group not found")
 		return
@@ -324,8 +336,8 @@ func (h *GroupHandler) DecideInvitation(w http.ResponseWriter, r *http.Request) 
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	invitationID, err := person3PathID(r.URL.Path, "/group-invitations/")
-	if err != nil {
+	invitationID := strings.TrimSpace(r.PathValue("id"))
+	if invitationID == "" {
 		person3Error(w, http.StatusBadRequest, "invitation id is required")
 		return
 	}

@@ -94,8 +94,8 @@ func (h *NotificationHandler) MarkRead(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	id, err := person3PathID(r.URL.Path, "/notifications/")
-	if err != nil {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
 		person3Error(w, http.StatusBadRequest, "notification id is required")
 		return
 	}
