@@ -61,12 +61,10 @@ func NewUserHandler(db *sql.DB) *UserHandler {
 //   - The owner always sees their own full profile.
 //   - Public profiles are visible in full to anyone.
 //   - Private profiles are visible in full only to the owner and accepted
-//     followers; everyone else gets the public subset plus the viewer's
-//     current follow state, so the client can render the right
-//     follow/request/pending button.
+//     followers. Other viewers receive a forbidden response and can still
+//     use the follow endpoint to request access.
 func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	viewerID, _ := middleware.UserIDFromContext(r.Context())
-
 	targetID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "invalid user id")
@@ -84,51 +82,26 @@ func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	isOwner := viewerID != 0 && viewerID == user.ID
-	if isOwner || !user.IsPrivate {
-		profile, err := h.fullProfile(r, user)
+	if !isOwner && user.IsPrivate {
+		accepted, err := isAcceptedFollower(r.Context(), h.DB, viewerID, user.ID)
 		if err != nil {
-			httpError(w, http.StatusInternalServerError, "failed to load profile activity")
+			httpError(w, http.StatusInternalServerError, "failed to resolve follow state")
 			return
 		}
-		writeJSON(w, http.StatusOK, profile)
-		return
-	}
-
-	accepted, err := isAcceptedFollower(r.Context(), h.DB, viewerID, user.ID)
-	if err != nil {
-		httpError(w, http.StatusInternalServerError, "failed to resolve follow state")
-		return
-	}
-	if accepted {
-		profile, err := h.fullProfile(r, user)
-		if err != nil {
-			httpError(w, http.StatusInternalServerError, "failed to load profile activity")
+		if !accepted {
+			httpError(w, http.StatusForbidden, "this profile is private")
 			return
 		}
-		writeJSON(w, http.StatusOK, profile)
-		return
 	}
 
-	followState, err := followStatusBetween(r.Context(), h.DB, viewerID, user.ID)
+	profile, err := h.fullProfile(r, user, viewerID)
 	if err != nil {
-		httpError(w, http.StatusInternalServerError, "failed to resolve follow state")
+		httpError(w, http.StatusInternalServerError, "failed to load profile activity")
 		return
 	}
-
-	resp := struct {
-		models.PublicProfile
-		FollowState string `json:"follow_state"` // "" | "pending" | "accepted"
-	}{
-		PublicProfile: user.ToPublicProfile(),
-		FollowState:   followState,
-	}
-	writeJSON(w, http.StatusOK, resp)
+	writeJSON(w, http.StatusOK, profile)
 }
 
-// UpdateVisibility handles PATCH /profile/visibility, toggling the caller's
-// own profile between public and private. Existing pending follow requests
-// are left untouched: switching to public does not auto-accept them,
-// switching to private does not clear them.
 func (h *UserHandler) UpdateVisibility(w http.ResponseWriter, r *http.Request) {
 	userID, ok := middleware.UserIDFromContext(r.Context())
 	if !ok {
@@ -182,63 +155,134 @@ func getUserByID(ctx context.Context, db *sql.DB, id int64) (*models.User, error
 	return &u, nil
 }
 
-func (h *UserHandler) fullProfile(r *http.Request, user *models.User) (models.FullProfile, error) {
+func (h *UserHandler) fullProfile(r *http.Request, user *models.User, viewerID int64) (models.FullProfile, error) {
 	profile := user.ToFullProfile()
 	profile.Followers = make([]models.PublicProfile, 0)
 	profile.Following = make([]models.PublicProfile, 0)
+	profile.PendingFollowers = make([]models.PublicProfile, 0)
 	profile.Posts = make([]models.Post, 0)
+
 	rows, err := h.DB.QueryContext(r.Context(), `
 		SELECT u.id, COALESCE(u.nickname, ''), u.first_name, u.last_name,
 		       COALESCE(u.avatar_path, ''), u.is_public
-		FROM users u JOIN followers f ON f.follower_id = u.id
+		FROM users u
+		JOIN followers f ON f.follower_id = u.id
 		WHERE f.followee_id = ? AND f.status = 'accepted'
 		ORDER BY u.first_name, u.last_name`, user.ID)
 	if err != nil {
 		return profile, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var follower models.PublicProfile
 		if err := rows.Scan(&follower.ID, &follower.Nickname, &follower.FirstName, &follower.LastName, &follower.AvatarPath, &follower.IsPublic); err != nil {
+			rows.Close()
 			return profile, err
 		}
 		follower.IsPrivate = !follower.IsPublic
 		profile.Followers = append(profile.Followers, follower)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return profile, err
+	}
 	rows.Close()
+
 	rows, err = h.DB.QueryContext(r.Context(), `
 		SELECT u.id, COALESCE(u.nickname, ''), u.first_name, u.last_name,
 		       COALESCE(u.avatar_path, ''), u.is_public
-		FROM users u JOIN followers f ON f.followee_id = u.id
+		FROM users u
+		JOIN followers f ON f.followee_id = u.id
 		WHERE f.follower_id = ? AND f.status = 'accepted'
 		ORDER BY u.first_name, u.last_name`, user.ID)
 	if err != nil {
 		return profile, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var following models.PublicProfile
 		if err := rows.Scan(&following.ID, &following.Nickname, &following.FirstName, &following.LastName, &following.AvatarPath, &following.IsPublic); err != nil {
+			rows.Close()
 			return profile, err
 		}
 		following.IsPrivate = !following.IsPublic
 		profile.Following = append(profile.Following, following)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return profile, err
+	}
 	rows.Close()
-	rows, err = h.DB.QueryContext(r.Context(), `SELECT id, author_id, COALESCE(group_id, ''), content, COALESCE(image_path, ''), privacy, created_at FROM posts WHERE author_id = ? ORDER BY created_at DESC`, user.ID)
+
+	if viewerID == user.ID {
+		rows, err = h.DB.QueryContext(r.Context(), `
+			SELECT u.id, COALESCE(u.nickname, ''), u.first_name, u.last_name,
+			       COALESCE(u.avatar_path, ''), u.is_public
+			FROM users u
+			JOIN followers f ON f.follower_id = u.id
+			WHERE f.followee_id = ? AND f.status = 'pending'
+			ORDER BY f.created_at ASC`, user.ID)
+		if err != nil {
+			return profile, err
+		}
+		for rows.Next() {
+			var pending models.PublicProfile
+			if err := rows.Scan(&pending.ID, &pending.Nickname, &pending.FirstName, &pending.LastName, &pending.AvatarPath, &pending.IsPublic); err != nil {
+				rows.Close()
+				return profile, err
+			}
+			pending.IsPrivate = !pending.IsPublic
+			profile.PendingFollowers = append(profile.PendingFollowers, pending)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return profile, err
+		}
+		rows.Close()
+	}
+
+	rows, err = h.DB.QueryContext(r.Context(), `
+		SELECT p.id, p.author_id, COALESCE(p.group_id, ''), p.content,
+		       COALESCE(p.image_path, ''), p.privacy, p.created_at
+		FROM posts p
+		WHERE p.author_id = ?
+		  AND (
+			p.author_id = ?
+			OR (p.group_id IS NULL AND (
+				p.privacy = 'public'
+				OR (p.privacy = 'almost_private' AND EXISTS (
+					SELECT 1 FROM followers f
+					WHERE f.follower_id = ? AND f.followee_id = p.author_id AND f.status = 'accepted'
+				))
+				OR (p.privacy = 'private' AND EXISTS (
+					SELECT 1 FROM post_audience pa
+					WHERE pa.post_id = p.id AND pa.allowed_user_id = ?
+				))
+			))
+			OR (p.group_id IS NOT NULL AND EXISTS (
+				SELECT 1 FROM group_members gm
+				WHERE gm.group_id = p.group_id AND gm.user_id = ?
+			))
+		  )
+		ORDER BY p.created_at DESC`,
+		user.ID, viewerID, viewerID, viewerID, viewerID)
 	if err != nil {
 		return profile, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var post models.Post
 		if err := rows.Scan(&post.ID, &post.AuthorID, &post.GroupID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt); err != nil {
+			rows.Close()
 			return profile, err
 		}
 		post.Author = publicProfilePointer(user)
 		profile.Posts = append(profile.Posts, post)
 	}
-	return profile, rows.Err()
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return profile, err
+	}
+	rows.Close()
+
+	return profile, nil
 }
 
 // isAcceptedFollower reports whether followerID has an accepted follow of

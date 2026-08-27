@@ -3,14 +3,6 @@ package models
 import "time"
 
 // User represents an application user and mirrors the `users` table.
-//
-// NOTE: the `users` table itself is created by an earlier migration owned
-// by auth/profile setup (not part of this package). This file assumes that
-// table already has an `is_private` BOOLEAN NOT NULL DEFAULT 0 column,
-// since that's what drives profile and post visibility here. If it isn't
-// there yet, add:
-//
-//	ALTER TABLE users ADD COLUMN is_private BOOLEAN NOT NULL DEFAULT 0;
 type User struct {
 	ID           int64     `json:"id,string"`
 	Email        string    `json:"email"`
@@ -46,13 +38,14 @@ type PublicProfile struct {
 // profile owner or an accepted follower of a private profile.
 type FullProfile struct {
 	PublicProfile
-	Email       string          `json:"email"`
-	AboutMe     string          `json:"about_me,omitempty"`
-	DateOfBirth time.Time       `json:"date_of_birth"`
-	CreatedAt   time.Time       `json:"created_at"`
-	Followers   []PublicProfile `json:"followers,omitempty"`
-	Following   []PublicProfile `json:"following,omitempty"`
-	Posts       []Post          `json:"posts,omitempty"`
+	Email            string          `json:"email"`
+	AboutMe          string          `json:"about_me,omitempty"`
+	DateOfBirth      time.Time       `json:"date_of_birth"`
+	CreatedAt        time.Time       `json:"created_at"`
+	Followers        []PublicProfile `json:"followers,omitempty"`
+	Following        []PublicProfile `json:"following,omitempty"`
+	PendingFollowers []PublicProfile `json:"pending_followers,omitempty"`
+	Posts            []Post          `json:"posts,omitempty"`
 }
 
 // ToPublicProfile projects a User down to the fields safe for any viewer.
