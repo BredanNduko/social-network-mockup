@@ -1,69 +1,74 @@
 # Social Network
 
-A Facebook-like social network built with a Next.js frontend, Go backend,
-SQLite, migrations, sessions, cookies, uploads, and WebSockets.
+A Facebook-like social network built with a Next.js frontend and a Go backend using SQLite, migrations, session cookies, image uploads and WebSockets.
 
-## Features
+## Implemented requirements
 
 - Registration and login with session cookies
-- Profiles and profile visibility
-- Posts, comments, privacy, and image/GIF uploads
-- Followers and follow requests
-- Groups, invitations, membership requests, and events
-- Event responses: Going / Not going
-- Private and group chat backend endpoints
-- Notification backend endpoints
+- Optional JPEG, PNG and GIF avatar uploads
+- Public and private profiles
+- Follow, unfollow, accept and decline follow requests
+- Public, followers-only and selected-follower post privacy
+- Image/GIF posts and comments
+- Groups, member invitations and join requests
+- Group-only posts, comments and common chat rooms
+- Group events with Going / Not going responses
+- Real-time private and group chat over WebSockets
+- Emoji/unicode-safe chat messages
+- Real-time notifications for follow requests, group invitations, group requests and group events
+- Notification read/unread state
+- SQLite migrations and seeded demo data
+- Separate backend and frontend Docker images
+- `build.sh` for building and starting the complete stack
 
-## Recommended Run: Docker
+## Requirements
 
-Requirements:
+### Docker workflow (recommended)
 
-- Docker Engine
-- Docker Compose v2
+Install Docker Engine and Docker Compose v2, then run from the repository root:
 
-From the repository root:
+```bash
+./build.sh
+```
+
+Or:
 
 ```bash
 docker compose up --build -d
 docker compose ps
 ```
 
-Open the application at `http://localhost:3001`.
+Open the application at `http://localhost:3001`. The API is available at `http://localhost:8080`.
 
-The backend is available at `http://localhost:8080`. The frontend uses the
-backend from the browser, so both ports must be available. Port `3001` is used
-for the frontend to avoid conflicts with tools such as Gitea that commonly use
-port `3000`.
+The SQLite database is stored in the `social-network-db` Docker volume. Uploaded files are stored under `backend/uploads`.
 
-View logs or stop the services:
+To stop the stack:
 
 ```bash
-docker compose logs -f backend frontend
 docker compose down
 ```
 
-The SQLite database is stored in the Docker volume `social-network-db`.
-Uploaded files are stored in `backend/uploads`.
+To remove the database volume and start with a completely fresh database:
 
-For a stronger session secret, create a repository-root `.env` file:
-
-```env
-SESSION_SECRET=replace-this-with-a-long-random-value
+```bash
+docker compose down -v
+./build.sh
 ```
 
-## Local Development
+### Local development
 
-The backend requires Go 1.22 and CGO support because it uses SQLite. The
-frontend requires Node.js 18 or newer.
+The backend requires Go 1.22 with CGO support. The frontend requires Node.js 18 or newer.
 
-Terminal 1:
+Backend:
 
 ```bash
 cd backend
+# Defaults work for local development. If you want custom values, export
+# PORT, DB_PATH and SESSION_SECRET before starting the server.
 go run .
 ```
 
-Terminal 2:
+Frontend, in another terminal:
 
 ```bash
 cd frontend
@@ -72,58 +77,77 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000` for local development. Do not open individual
-component files directly; Next.js loads pages from `frontend/src/pages`.
+Open `http://localhost:3000` for local frontend development.
 
-If `go run .` reports a `snap-confine` or AppArmor error, the local Go
-installation is failing before the project starts. Install Go outside Snap or
-use the Docker workflow above.
+## Demo accounts
 
-## Project Layout
+The seed migration creates three accounts. Password for all three is `password`.
 
-```text
-backend/
-	pkg/db/migrations/sqlite/
-	pkg/handlers/
-	pkg/models/
-	server.go
-frontend/
-	src/components/
-	src/context/
-	src/lib/
-	src/pages/
-	src/styles/
-docker-compose.yml
+| Email | Profile |
+| --- | --- |
+| `alice@example.com` | Public / group creator |
+| `bob@example.com` | Private / group member |
+| `carol@example.com` | Public |
+
+The seed is applied automatically on a fresh database because migrations run during backend startup.
+
+## Useful verification commands
+
+Backend tests/build:
+
+```bash
+cd backend
+go test ./...
+go vet ./...
 ```
 
-Migrations run automatically when the backend starts. The canonical frontend
-implementations are under `frontend/src`; obsolete root-level duplicates have
-been removed.
-
-## Verification
+Frontend production build:
 
 ```bash
 cd frontend
+npm ci
 npm run build
-cd ..
-docker compose build backend frontend
 ```
 
-After starting the services, register an account at `/register`, then log in
-at `/login` before opening protected pages such as `/groups`.
+Docker verification:
 
-## Implementation Status
+```bash
+docker compose build backend frontend
+docker compose up -d
+docker ps -a
+```
 
-The Docker stack, migrations, authentication, profiles, posts, comments,
-followers, groups, events, RSVP responses, chat endpoints, WebSocket server,
-and notification endpoints are implemented and build successfully.
+## Project layout
 
-The frontend has working pages for authentication, feed, profiles, groups,
-chat, and notifications. Some advanced presentation remains limited: richer
-conversation discovery, complete live notification behavior, group posts and
-group chat screens, and expanded profile activity views are follow-up work.
+```text
+backend/
+├── pkg/
+│   ├── auth/
+│   ├── db/
+│   │   ├── migrations/sqlite/
+│   │   └── sqlite/
+│   ├── handlers/
+│   ├── middleware/
+│   ├── models/
+│   ├── router/
+│   ├── utils/
+│   └── websocket/
+└── server.go
+frontend/
+├── src/
+│   ├── components/
+│   ├── context/
+│   ├── lib/
+│   ├── pages/
+│   └── styles/
+├── Dockerfile
+└── package.json
+docker-compose.yml
+build.sh
+```
 
-This is a working project foundation, but it should not be described as a
-complete production-ready implementation of every requirement in the original
-brief until those remaining frontend workflows are finished and tested.
+Migrations are kept under `backend/pkg/db/migrations/sqlite` and are applied automatically by the SQLite package.
 
+## Notes
+
+The project deliberately uses only the permitted Go dependencies: the standard library, Gorilla WebSocket, golang-migrate, mattn/go-sqlite3 and bcrypt. UUID-shaped identifiers are generated with the standard library so no additional dependency is required.
