@@ -13,6 +13,7 @@ import (
 
 func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	mux := http.NewServeMux()
+	mux.Handle("GET /uploads/", http.StripPrefix("/uploads/", http.FileServer(http.Dir("uploads"))))
 	authHandler := handlers.NewAuthHandler(db, sessions)
 	mux.HandleFunc("POST /api/register", authHandler.Register)
 	mux.HandleFunc("POST /api/login", authHandler.Login)

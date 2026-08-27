@@ -154,7 +154,7 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.DB.QueryContext(r.Context(), `
 		SELECT DISTINCT p.id, p.author_id, p.content, COALESCE(p.image_path, ''), p.privacy, p.created_at,
-		       u.id, u.username, u.first_name, u.last_name, COALESCE(u.nickname, ''),
+		       u.id, u.first_name, u.last_name, COALESCE(u.nickname, ''),
 		       COALESCE(u.avatar_path, ''), u.is_public
 		  FROM posts p
 		  JOIN users u ON u.id = p.author_id
@@ -179,7 +179,7 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 		var p models.Post
 		var author models.PublicProfile
 		if err := rows.Scan(&p.ID, &p.AuthorID, &p.Content, &p.ImagePath, &p.Privacy, &p.CreatedAt,
-			&author.ID, &author.Username, &author.FirstName, &author.LastName, &author.Nickname,
+			&author.ID, &author.FirstName, &author.LastName, &author.Nickname,
 			&author.AvatarPath, &author.IsPublic); err != nil {
 			httpError(w, http.StatusInternalServerError, "failed to read feed")
 			return

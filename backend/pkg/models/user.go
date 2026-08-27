@@ -12,7 +12,7 @@ import "time"
 //
 //	ALTER TABLE users ADD COLUMN is_private BOOLEAN NOT NULL DEFAULT 0;
 type User struct {
-	ID           int64     `json:"id"`
+	ID           int64     `json:"id,string"`
 	Email        string    `json:"email"`
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"-"`
@@ -32,7 +32,7 @@ type User struct {
 // viewers who are not the owner and not an accepted follower of a private
 // profile.
 type PublicProfile struct {
-	ID         int64  `json:"id"`
+	ID         int64  `json:"id,string"`
 	Username   string `json:"username"`
 	FirstName  string `json:"first_name"`
 	LastName   string `json:"last_name"`

@@ -30,7 +30,7 @@ func (h *UserHandler) Search(w http.ResponseWriter, r *http.Request) {
 	rows, err := h.DB.Query(`
 		SELECT id, COALESCE(nickname, ''), first_name, last_name, COALESCE(avatar_path, ''), is_public
 		FROM users
-		WHERE username LIKE ? OR first_name LIKE ? OR last_name LIKE ?
+		WHERE first_name LIKE ? OR last_name LIKE ? OR COALESCE(nickname, '') LIKE ?
 		ORDER BY first_name, last_name
 		LIMIT 25`, like, like, like)
 	if err != nil {

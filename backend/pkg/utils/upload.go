@@ -17,7 +17,7 @@ import (
 // UploadDir is where uploaded media is stored. It's a var (not a const) so
 // tests and alternate deployments can override it before calling
 // SaveUpload.
-var UploadDir = "backend/uploads"
+var UploadDir = "uploads"
 // allowedUploadTypes maps sniffed MIME types to the file extension we store
 // them with. Only these image formats are accepted for post/comment/avatar
 // uploads.

@@ -1,5 +1,11 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 
+export function mediaUrl(path) {
+  if (!path) return '';
+  const filename = path.replace(/^backend\/uploads\//, '').replace(/^uploads\//, '');
+  return `${API_URL}/uploads/${filename}`;
+}
+
 export class ApiError extends Error {
   constructor(code, message, status) {
     super(message);

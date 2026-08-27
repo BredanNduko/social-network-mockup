@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../../lib/api';
+import { mediaUrl } from '../../lib/api';
 
 export default function CommentSection({ postId }) {
   const [comments, setComments] = useState([]);
@@ -54,7 +55,7 @@ export default function CommentSection({ postId }) {
                 {c.author?.last_name ? ` ${c.author.last_name}` : ''}
               </strong>
               <p>{c.content}</p>
-              {c.image_path && <img src={c.image_path} alt="Comment attachment" width={200} />}
+              {c.image_path && <img src={mediaUrl(c.image_path)} alt="Comment attachment" width={200} />}
             </li>
           ))}
         </ul>

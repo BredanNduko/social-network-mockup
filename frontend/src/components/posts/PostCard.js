@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import CommentSection from './CommentSection';
+import { mediaUrl } from '../../lib/api';
 
 const PRIVACY_LABELS = {
   public: 'Public',
@@ -24,7 +25,7 @@ export default function PostCard({ post }) {
       </header>
 
       <p>{post.content}</p>
-      {post.image_path && <img src={post.image_path} alt="Post attachment" width={400} />}
+      {post.image_path && <img src={mediaUrl(post.image_path)} alt="Post attachment" width={400} />}
 
       <footer>
         <button onClick={() => setShowComments((s) => !s)}>

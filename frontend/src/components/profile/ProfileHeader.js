@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../lib/api';
+import { api, mediaUrl } from '../../lib/api';
 
 export default function ProfileHeader({ profile, onProfileUpdate }) {
   const { user } = useAuth();
@@ -24,7 +24,7 @@ export default function ProfileHeader({ profile, onProfileUpdate }) {
 
   return (
     <div>
-      {profile.avatar_path && <img src={profile.avatar_path} alt={`${profile.first_name}'s avatar`} width={96} height={96} />}
+      {profile.avatar_path && <img src={mediaUrl(profile.avatar_path)} alt={`${profile.first_name}'s avatar`} width={96} height={96} />}
       <h1>
         {profile.first_name} {profile.last_name}
       </h1>
