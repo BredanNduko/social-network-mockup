@@ -11,8 +11,8 @@ SQLite, migrations, sessions, cookies, uploads, and WebSockets.
 - Followers and follow requests
 - Groups, invitations, membership requests, and events
 - Event responses: Going / Not going
-- Private and group chat foundations
-- Notifications
+- Private and group chat backend endpoints
+- Notification backend endpoints
 
 ## Recommended Run: Docker
 
@@ -75,6 +75,10 @@ npm run dev
 Open `http://localhost:3000` for local development. Do not open individual
 component files directly; Next.js loads pages from `frontend/src/pages`.
 
+If `go run .` reports a `snap-confine` or AppArmor error, the local Go
+installation is failing before the project starts. Install Go outside Snap or
+use the Docker workflow above.
+
 ## Project Layout
 
 ```text
@@ -108,10 +112,18 @@ docker compose build backend frontend
 After starting the services, register an account at `/register`, then log in
 at `/login` before opening protected pages such as `/groups`.
 
-## Current Scope
+## Implementation Status
 
-The main social-network workflows are wired and runnable. Chat and
-notifications have working entry pages and backend foundations; richer
-conversation selection, live notification presentation, and some profile/feed
-presentation remain suitable follow-up work.
+The Docker stack, migrations, authentication, profiles, posts, comments,
+followers, groups, events, RSVP responses, chat endpoints, WebSocket server,
+and notification endpoints are implemented and build successfully.
+
+The frontend has working pages for authentication, feed, profiles, groups,
+chat, and notifications. Some advanced presentation remains limited: richer
+conversation discovery, complete live notification behavior, group posts and
+group chat screens, and expanded profile activity views are follow-up work.
+
+This is a working project foundation, but it should not be described as a
+complete production-ready implementation of every requirement in the original
+brief until those remaining frontend workflows are finished and tested.
 
