@@ -34,7 +34,7 @@ export default function FeedPage() {
   if (authLoading || !isAuthenticated) return null;
 
   return (
-    <div>
+    <div className="feed-page">
       <CreatePostForm
         followers={user.following || []}
         onPostCreated={(newPost) => setPosts((prev) => [newPost, ...prev])}

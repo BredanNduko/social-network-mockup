@@ -47,6 +47,28 @@ body > div > div > main {
   margin: 2rem auto;
 }
 
+.auth-page {
+  width: min(100% - 2rem, 560px);
+  margin: 4rem auto;
+  text-align: center;
+}
+
+.auth-page form {
+  margin: 0 auto;
+  text-align: left;
+}
+
+.feed-page {
+  width: min(100%, 680px);
+  margin: 0 auto;
+}
+
+.feed-page > form,
+.feed-page > article {
+  width: 100%;
+  max-width: none;
+}
+
 h1,
 h2,
 h3 {

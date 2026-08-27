@@ -30,6 +30,7 @@ func (p PostPrivacy) Valid() bool {
 type Post struct {
 	ID        int64       `json:"id"`
 	AuthorID  int64       `json:"author_id"`
+	Author    *PublicProfile `json:"author,omitempty"`
 	Content   string      `json:"content"`
 	ImagePath string      `json:"image_path,omitempty"`
 	Privacy   PostPrivacy `json:"privacy"`

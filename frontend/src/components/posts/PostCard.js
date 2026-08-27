@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import Link from 'next/link';
 import CommentSection from './CommentSection';
 
 const PRIVACY_LABELS = {
@@ -14,8 +15,10 @@ export default function PostCard({ post }) {
     <article>
       <header>
         <strong>
-          {post.author?.first_name || `User ${post.author_id}`}
-          {post.author?.last_name ? ` ${post.author.last_name}` : ''}
+          <Link href={`/profile/${post.author?.id || post.author_id}`}>
+            {post.author?.first_name || `User ${post.author_id}`}
+            {post.author?.last_name ? ` ${post.author.last_name}` : ''}
+          </Link>
         </strong>
         <span>{PRIVACY_LABELS[post.privacy] || post.privacy}</span>
       </header>

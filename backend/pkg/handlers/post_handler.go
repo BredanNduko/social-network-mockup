@@ -122,10 +122,16 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, "failed to save post")
 		return
 	}
+	author, err := getUserByID(r.Context(), h.DB, authorID)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to load post author")
+		return
+	}
 
 	writeJSON(w, http.StatusCreated, models.Post{
 		ID:        postID,
 		AuthorID:  authorID,
+		Author:    publicProfilePointer(author),
 		Content:   content,
 		ImagePath: imagePath,
 		Privacy:   privacy,
@@ -147,8 +153,11 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 	limit, offset := pageParams(r, maxFeedPageSize)
 
 	rows, err := h.DB.QueryContext(r.Context(), `
-		SELECT DISTINCT p.id, p.author_id, p.content, COALESCE(p.image_path, ''), p.privacy, p.created_at
+		SELECT DISTINCT p.id, p.author_id, p.content, COALESCE(p.image_path, ''), p.privacy, p.created_at,
+		       u.id, u.username, u.first_name, u.last_name, COALESCE(u.nickname, ''),
+		       COALESCE(u.avatar_path, ''), u.is_public
 		  FROM posts p
+		  JOIN users u ON u.id = p.author_id
 		  LEFT JOIN post_audience pa ON pa.post_id = p.id AND pa.allowed_user_id = ?
 		  LEFT JOIN followers f ON f.follower_id = ? AND f.followee_id = p.author_id AND f.status = 'accepted'
 		 WHERE p.author_id = ?
@@ -168,10 +177,15 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 	posts := make([]models.Post, 0)
 	for rows.Next() {
 		var p models.Post
-		if err := rows.Scan(&p.ID, &p.AuthorID, &p.Content, &p.ImagePath, &p.Privacy, &p.CreatedAt); err != nil {
+		var author models.PublicProfile
+		if err := rows.Scan(&p.ID, &p.AuthorID, &p.Content, &p.ImagePath, &p.Privacy, &p.CreatedAt,
+			&author.ID, &author.Username, &author.FirstName, &author.LastName, &author.Nickname,
+			&author.AvatarPath, &author.IsPublic); err != nil {
 			httpError(w, http.StatusInternalServerError, "failed to read feed")
 			return
 		}
+		author.IsPrivate = !author.IsPublic
+		p.Author = &author
 		posts = append(posts, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -180,6 +194,11 @@ func (h *PostHandler) GetFeed(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, posts)
+}
+
+func publicProfilePointer(user *models.User) *models.PublicProfile {
+	profile := user.ToPublicProfile()
+	return &profile
 }
 
 // GetPost handles GET /posts/{id}, applying the same privacy rules as the
