@@ -26,5 +26,5 @@ export default function ChatWindow({ recipient }) {
 	}
 
 	if (!recipient) return <p>Select a person to start chatting.</p>;
-	return <section><h2>Chat with {recipient.first_name} {recipient.last_name}</h2>{error && <p>{error}</p>}<ul>{messages.map((message) => <li key={message.id}>{message.content}</li>)}</ul><MessageInput onSend={send} disabled={!connected} /><small>{connected ? 'Connected' : 'Connecting...'}</small></section>;
+	return <section><h2>Chat with {recipient.first_name} {recipient.last_name}</h2>{error && <p>{error}</p>}<ul>{messages.map((message) => <li key={message.id}>{message.content}</li>)}</ul><MessageInput onSend={send} /><small>{connected ? 'Connected' : 'Using standard delivery'}</small></section>;
 }
