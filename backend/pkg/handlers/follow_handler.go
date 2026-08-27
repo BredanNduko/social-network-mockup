@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -16,8 +15,7 @@ import (
 // the concrete notification package directly keeps the handler decoupled
 // and easy to unit test with a fake.
 type Notifier interface {
-	NotifyFollowRequest(ctx context.Context, fromUserID, toUserID int64) error
-	NotifyFollowAccepted(ctx context.Context, fromUserID, toUserID int64) error
+	CreateNotification(userID, notificationType string, payload any) error
 }
 
 // FollowHandler exposes follow/unfollow and follow-request endpoints.
@@ -92,7 +90,9 @@ func (h *FollowHandler) Follow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if status == models.FollowStatusPending && h.Notifier != nil {
-		if err := h.Notifier.NotifyFollowRequest(r.Context(), followerID, followeeID); err != nil {
+		if err := h.Notifier.CreateNotification(strconv.FormatInt(followeeID, 10), "follow_request", map[string]string{
+			"from_user_id": strconv.FormatInt(followerID, 10),
+		}); err != nil {
 			// A notification failure shouldn't undo the follow request.
 			logNotifyError("follow_request", err)
 		}
@@ -157,7 +157,9 @@ func (h *FollowHandler) respondToRequest(w http.ResponseWriter, r *http.Request,
 	}
 
 	if h.Notifier != nil {
-		if err := h.Notifier.NotifyFollowAccepted(r.Context(), followeeID, followerID); err != nil {
+		if err := h.Notifier.CreateNotification(strconv.FormatInt(followerID, 10), "follow_accepted", map[string]string{
+			"from_user_id": strconv.FormatInt(followeeID, 10),
+		}); err != nil {
 			logNotifyError("follow_accepted", err)
 		}
 	}

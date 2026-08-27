@@ -40,13 +40,13 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	mux.HandleFunc("POST /api/posts/{id}/comments", comments.CreateComment)
 	mux.HandleFunc("GET /api/posts/{id}/comments", comments.GetComments)
 
-	follows := handlers.NewFollowHandler(db, nil)
+	notifications := handlers.NewNotificationHandler(db)
+	follows := handlers.NewFollowHandler(db, notifications)
 	mux.HandleFunc("POST /api/follow/{id}", follows.Follow)
 	mux.HandleFunc("POST /api/follow/{id}/accept", follows.Accept)
 	mux.HandleFunc("POST /api/follow/{id}/decline", follows.Decline)
 	mux.HandleFunc("DELETE /api/follow/{id}", follows.Unfollow)
 
-	notifications := handlers.NewNotificationHandler(db)
 	mux.HandleFunc("GET /api/notifications", notifications.List)
 	mux.HandleFunc("PATCH /api/notifications/{id}/read", notifications.MarkRead)
 	mux.HandleFunc("PATCH /api/notifications/read-all", notifications.MarkAllRead)
@@ -66,7 +66,7 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	mux.HandleFunc("GET /api/groups/{id}/posts", posts.GetGroupPosts)
 	mux.HandleFunc("POST /api/events/{id}/rsvp", events.RSVP)
 
-	chat := handlers.NewChatHandler(db, notifications)
+	chat := handlers.NewChatHandler(db)
 	mux.HandleFunc("GET /api/chat/private/{id}", chat.PrivateHistory)
 	mux.HandleFunc("POST /api/chat/private", chat.SendPrivate)
 	mux.HandleFunc("GET /api/chat/groups/{id}", chat.GroupHistory)
@@ -74,7 +74,7 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 
 	hub := ws.NewHub()
 	notifications.SetHub(hub)
-	mux.Handle("/ws", ws.NewHandler(db, hub, notifications))
+	mux.Handle("/ws", ws.NewHandler(db, hub))
 	protected := middleware.RequireAuth(sessions, mux)
 	return middleware.LoggingAndCORS(protected)
 }
