@@ -138,8 +138,11 @@ func (h *CommentHandler) GetComments(w http.ResponseWriter, r *http.Request) {
 	limit, offset := pageParams(r, maxCommentsPageSize)
 
 	rows, err := h.DB.QueryContext(r.Context(), `
-		SELECT id, post_id, author_id, content, COALESCE(image_path, ''), created_at
-		  FROM comments
+		SELECT c.id, c.post_id, c.author_id, c.content, COALESCE(c.image_path, ''), c.created_at,
+		       u.id, u.first_name, u.last_name, COALESCE(u.nickname, ''),
+		       COALESCE(u.avatar_path, ''), u.is_public
+		  FROM comments c
+		  JOIN users u ON u.id = c.author_id
 		 WHERE post_id = ?
 		 ORDER BY created_at ASC
 		 LIMIT ? OFFSET ?`,
@@ -154,10 +157,14 @@ func (h *CommentHandler) GetComments(w http.ResponseWriter, r *http.Request) {
 	comments := make([]models.Comment, 0)
 	for rows.Next() {
 		var c models.Comment
-		if err := rows.Scan(&c.ID, &c.PostID, &c.AuthorID, &c.Content, &c.ImagePath, &c.CreatedAt); err != nil {
+		var author models.PublicProfile
+		if err := rows.Scan(&c.ID, &c.PostID, &c.AuthorID, &c.Content, &c.ImagePath, &c.CreatedAt,
+			&author.ID, &author.FirstName, &author.LastName, &author.Nickname, &author.AvatarPath, &author.IsPublic); err != nil {
 			httpError(w, http.StatusInternalServerError, "failed to read comments")
 			return
 		}
+		author.IsPrivate = !author.IsPublic
+		c.Author = &author
 		comments = append(comments, c)
 	}
 	if err := rows.Err(); err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -43,9 +44,9 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	content := r.FormValue("content")
+	content := strings.TrimSpace(r.FormValue("content"))
 	groupID := strings.TrimSpace(r.FormValue("group_id"))
-	privacy := models.PostPrivacy(r.FormValue("privacy"))
+	privacy := models.PostPrivacy(strings.TrimSpace(r.FormValue("privacy")))
 	if groupID != "" {
 		if !isGroupMember(r.Context(), h.DB, groupID, authorID) {
 			httpError(w, http.StatusForbidden, "group membership required")
@@ -65,12 +66,29 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 			httpError(w, http.StatusBadRequest, "audience is required when privacy is private")
 			return
 		}
-		for _, v := range raw {
-			id, err := strconv.ParseInt(v, 10, 64)
-			if err != nil {
-				httpError(w, http.StatusBadRequest, "invalid audience user id: "+v)
+		seen := make(map[int64]struct{}, len(raw))
+		for _, value := range raw {
+			id, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+			if err != nil || id <= 0 {
+				httpError(w, http.StatusBadRequest, "invalid audience user id")
 				return
 			}
+			if _, exists := seen[id]; exists {
+				continue
+			}
+			var follows int
+			err = h.DB.QueryRowContext(r.Context(), `
+				SELECT COUNT(*) FROM followers
+				WHERE follower_id = ? AND followee_id = ? AND status = 'accepted'`, id, authorID).Scan(&follows)
+			if err != nil {
+				httpError(w, http.StatusInternalServerError, "failed to validate post audience")
+				return
+			}
+			if follows == 0 {
+				httpError(w, http.StatusBadRequest, "private post audience must contain your followers")
+				return
+			}
+			seen[id] = struct{}{}
 			audience = append(audience, id)
 		}
 	}
@@ -89,6 +107,12 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "post must have content or an image")
 		return
 	}
+	removeUploadOnFailure := true
+	defer func() {
+		if removeUploadOnFailure && imagePath != "" {
+			_ = os.Remove(imagePath)
+		}
+	}()
 
 	tx, err := h.DB.BeginTx(r.Context(), nil)
 	if err != nil {
@@ -137,6 +161,7 @@ func (h *PostHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	removeUploadOnFailure = false
 	writeJSON(w, http.StatusCreated, models.Post{
 		ID:        postID,
 		AuthorID:  authorID,

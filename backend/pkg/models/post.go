@@ -52,10 +52,11 @@ type PostAudience struct {
 
 // Comment represents a comment on a post.
 type Comment struct {
-	ID        int64     `json:"id"`
-	PostID    int64     `json:"post_id"`
-	AuthorID  int64     `json:"author_id"`
-	Content   string    `json:"content"`
-	ImagePath string    `json:"image_path,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        int64          `json:"id"`
+	PostID    int64          `json:"post_id"`
+	AuthorID  int64          `json:"author_id"`
+	Author    *PublicProfile `json:"author,omitempty"`
+	Content   string         `json:"content"`
+	ImagePath string         `json:"image_path,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
 }
