@@ -235,6 +235,7 @@ func (h *UserHandler) fullProfile(r *http.Request, user *models.User) (models.Fu
 		if err := rows.Scan(&post.ID, &post.AuthorID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt); err != nil {
 			return profile, err
 		}
+		post.Author = publicProfilePointer(user)
 		profile.Posts = append(profile.Posts, post)
 	}
 	return profile, rows.Err()
