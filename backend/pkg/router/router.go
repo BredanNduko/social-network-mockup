@@ -42,6 +42,9 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	comments := handlers.NewCommentHandler(db)
 	mux.HandleFunc("POST /api/posts/{id}/comments", comments.CreateComment)
 	mux.HandleFunc("GET /api/posts/{id}/comments", comments.GetComments)
+	mux.HandleFunc("GET /api/posts/{id}/comments/count", comments.CommentCount)
+	mux.HandleFunc("PATCH /api/comments/{id}", comments.UpdateComment)
+	mux.HandleFunc("DELETE /api/comments/{id}", comments.DeleteComment)
 
 	notifications := handlers.NewNotificationHandler(db)
 	follows := handlers.NewFollowHandler(db, notifications)

@@ -13,6 +13,7 @@ export default function PostCard({ post }) {
   const [showComments, setShowComments] = useState(false);
   const [reactionCount, setReactionCount] = useState(post.reaction_count || 0);
   const [userReacted, setUserReacted] = useState(Boolean(post.user_reacted));
+  const [commentCount, setCommentCount] = useState(post.comment_count || 0);
   const [reactionBusy, setReactionBusy] = useState(false);
   const [reactionError, setReactionError] = useState(null);
   const author = post.author;
@@ -26,6 +27,17 @@ export default function PostCard({ post }) {
       })
       .catch((err) =>
         setReactionError(err.message || "Could not load reactions."),
+      );
+  }, [post.id]);
+
+  useEffect(() => {
+    api
+      .get(`/api/posts/${post.id}/comments/count`)
+      .then((state) => {
+        setCommentCount(state.comment_count || 0);
+      })
+      .catch((err) =>
+        setReactionError(err.message || "Could not load comment count."),
       );
   }, [post.id]);
 
@@ -66,7 +78,6 @@ export default function PostCard({ post }) {
           {PRIVACY_LABELS[post.privacy] || post.privacy}
         </span>
       </header>
-
       {post.content && <p className="post-content">{post.content}</p>}
       {post.image_path && (
         <img
@@ -75,7 +86,6 @@ export default function PostCard({ post }) {
           alt="Post attachment"
         />
       )}
-
       <footer className="post-footer">
         <button
           className={userReacted ? "button-primary" : "button-secondary"}
@@ -90,7 +100,7 @@ export default function PostCard({ post }) {
           className="button-secondary"
           onClick={() => setShowComments((visible) => !visible)}
         >
-          {showComments ? "Hide comments" : "Show comments"}
+          {showComments ? "Hide comments" : `Comments (${commentCount})`}
         </button>
       </footer>
       {reactionError && (
@@ -98,7 +108,9 @@ export default function PostCard({ post }) {
           {reactionError}
         </p>
       )}
-      {showComments && <CommentSection postId={post.id} />}
+      {showComments && (
+        <CommentSection postId={post.id} onCountChange={setCommentCount} />
+      )}
     </article>
   );
 }
