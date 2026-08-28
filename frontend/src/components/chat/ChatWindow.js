@@ -1,54 +1,79 @@
-import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
-import { useSocket } from '../../context/SocketContext';
-import MessageInput from './MessageInput';
+import { mediaUrl } from "../../lib/api";
+import MessageInput from "./MessageInput";
 
-export default function ChatWindow({ recipient }) {
-  const { connected, sendMessage, subscribe } = useSocket();
-  const [messages, setMessages] = useState([]);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (!recipient) return undefined;
-    setError(null);
-    api.get(`/api/chat/private/${recipient.id}`)
-      .then((data) => setMessages(data.messages || []))
-      .catch((err) => setError(err.message));
-
-    return subscribe((message) => {
-      if (message.type !== 'private_message') return;
-      const item = message.data;
-      if (item.sender_id === String(recipient.id) || item.recipient_id === String(recipient.id)) {
-        setMessages((current) => current.some((existing) => existing.id === item.id) ? current : [...current, item]);
-      }
-    });
-  }, [recipient, subscribe]);
-
-  async function send(content) {
-    setError(null);
-    try {
-      if (connected) {
-        sendMessage({ type: 'private_message', recipient_id: String(recipient.id), content });
-      } else {
-        const message = await api.post('/api/chat/private', { recipient_id: String(recipient.id), content });
-        setMessages((current) => [...current, message]);
-      }
-    } catch (err) {
-      setError(err.message || 'Could not send the message.');
-    }
-  }
-
-  if (!recipient) return <section className="chat-panel"><p className="muted">Select a person to start chatting.</p></section>;
+export default function ChatWindow({
+  recipient,
+  messages,
+  loading,
+  error,
+  connected,
+  onSend,
+  onBack,
+}) {
+  if (!recipient)
+    return (
+      <section className="chat-main chat-empty">
+        <p>Select a conversation</p>
+        <span>Choose someone from your conversations to start chatting.</span>
+      </section>
+    );
 
   return (
-    <section className="chat-panel">
-      <h2>Chat with {recipient.first_name} {recipient.last_name}</h2>
-      {error && <p className="error-message" role="alert">{error}</p>}
-      <ul className="chat-messages">
-        {messages.map((message) => <li className="chat-message" key={message.id}>{message.content}</li>)}
-      </ul>
-      <MessageInput onSend={send} />
-      <p className="chat-status">{connected ? 'Live WebSocket connection' : 'HTTP delivery'}</p>
+    <section className="chat-main">
+      <header className="chat-header">
+        <button className="chat-back" onClick={onBack}>
+          Back
+        </button>
+        {recipient.avatar_path ? (
+          <img
+            className="chat-avatar"
+            src={mediaUrl(recipient.avatar_path)}
+            alt=""
+          />
+        ) : (
+          <span className="chat-avatar chat-avatar-placeholder">
+            {recipient.first_name?.[0] || "?"}
+          </span>
+        )}
+        <div>
+          <h2>
+            {recipient.first_name} {recipient.last_name}
+          </h2>
+          <p>
+            @{recipient.nickname || "user"}{" "}
+            <span className="chat-online">Online</span>
+          </p>
+        </div>
+      </header>
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+      {loading ? (
+        <p className="muted chat-loading">Loading conversation...</p>
+      ) : (
+        <ul className="chat-messages">
+          {messages.map((message) => (
+            <li
+              className={`chat-message ${String(message.sender_id) === String(recipient.id) ? "chat-message-other" : "chat-message-own"}`}
+              key={message.id}
+            >
+              <small>
+                {String(message.sender_id) === String(recipient.id)
+                  ? `${recipient.first_name}`
+                  : "You"}
+              </small>
+              <div>{message.content}</div>
+              <time>{new Date(message.created_at).toLocaleString()}</time>
+            </li>
+          ))}
+        </ul>
+      )}
+      <MessageInput onSend={onSend} disabled={loading} />
+      <p className="chat-status">
+        {connected ? "Live WebSocket connection" : "HTTP delivery"}
+      </p>
     </section>
   );
 }

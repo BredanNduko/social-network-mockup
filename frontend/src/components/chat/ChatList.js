@@ -1,35 +1,71 @@
-import { useState } from 'react';
-import { api } from '../../lib/api';
+import { useState } from "react";
+import { mediaUrl } from "../../lib/api";
 
-export default function ChatList({ onSelect }) {
-  const [query, setQuery] = useState('');
-  const [users, setUsers] = useState([]);
-  const [error, setError] = useState(null);
-
-  async function search(event) {
-    event.preventDefault();
-    if (!query.trim()) return;
-    try {
-      const data = await api.get(`/api/profile/search?q=${encodeURIComponent(query.trim())}`);
-      setUsers(data.users || []);
-      setError(null);
-    } catch (err) {
-      setError(err.message || 'Search failed.');
-    }
-  }
+export default function ChatList({
+  people,
+  loading,
+  activeConversation,
+  unreadCounts,
+  onSelect,
+}) {
+  const [query, setQuery] = useState("");
+  const filteredPeople = people.filter((user) =>
+    `${user.first_name} ${user.last_name} ${user.nickname || ""}`
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
 
   return (
-    <aside className="chat-panel">
-      <h2>People</h2>
-      <form onSubmit={search}>
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people" aria-label="Search people" />
-        <button className="button-secondary" type="submit">Search</button>
+    <aside className="chat-sidebar">
+      <div className="chat-sidebar-heading">
+        <h2>People</h2>
+        <span className="chat-count">{people.length}</span>
+      </div>
+      <form
+        className="chat-search"
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search people..."
+          aria-label="Search people"
+        />
       </form>
-      {error && <p className="error-message">{error}</p>}
-      <ul className="clean-list">
-        {users.map((user) => (
+      {loading && <p className="muted">Loading people...</p>}
+      {!loading && filteredPeople.length === 0 && (
+        <p className="muted">No people found.</p>
+      )}
+      <ul className="chat-conversation-list">
+        {filteredPeople.map((user) => (
           <li key={user.id}>
-            <button className="button-secondary" onClick={() => onSelect(user)}>{user.first_name} {user.last_name}</button>
+            <button
+              className={`chat-conversation ${activeConversation?.type === "private" && String(activeConversation.userId) === String(user.id) ? "chat-conversation-active" : ""}`}
+              onClick={() => onSelect(user)}
+            >
+              {user.avatar_path ? (
+                <img
+                  className="chat-avatar"
+                  src={mediaUrl(user.avatar_path)}
+                  alt=""
+                />
+              ) : (
+                <span className="chat-avatar chat-avatar-placeholder">
+                  {user.first_name?.[0] || "?"}
+                </span>
+              )}
+              <span className="chat-conversation-copy">
+                <strong>
+                  {user.first_name} {user.last_name}
+                </strong>
+                <small>{user.last_message || "Start a conversation"}</small>
+              </span>
+              <span className="chat-conversation-meta">
+                {unreadCounts[`private:${user.id}`] > 0 && (
+                  <b>{unreadCounts[`private:${user.id}`]}</b>
+                )}
+              </span>
+            </button>
           </li>
         ))}
       </ul>

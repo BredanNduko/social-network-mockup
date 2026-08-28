@@ -70,6 +70,7 @@ func New(db *sql.DB, sessions *auth.SessionManager) http.Handler {
 	mux.HandleFunc("POST /api/events/{id}/rsvp", events.RSVP)
 
 	chat := handlers.NewChatHandler(db)
+	mux.HandleFunc("GET /api/chat/people", chat.People)
 	mux.HandleFunc("GET /api/chat/private/{id}", chat.PrivateHistory)
 	mux.HandleFunc("POST /api/chat/private", chat.SendPrivate)
 	mux.HandleFunc("GET /api/chat/groups/{id}", chat.GroupHistory)

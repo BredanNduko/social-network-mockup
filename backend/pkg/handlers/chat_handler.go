@@ -19,6 +19,59 @@ func NewChatHandler(db *sql.DB) *ChatHandler {
 	return &ChatHandler{DB: db}
 }
 
+func (h *ChatHandler) People(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	like := "%" + query + "%"
+	rows, err := h.DB.Query(`
+		SELECT u.id, u.first_name, u.last_name, COALESCE(u.nickname, ''),
+		       COALESCE(u.avatar_path, ''), u.is_public,
+		       COALESCE((SELECT m.content FROM messages m
+		          WHERE (m.sender_id = ? AND m.recipient_id = u.id)
+		             OR (m.sender_id = u.id AND m.recipient_id = ?)
+		          ORDER BY m.created_at DESC LIMIT 1), ''),
+		       COALESCE((SELECT CAST(m.created_at AS TEXT) FROM messages m
+		          WHERE (m.sender_id = ? AND m.recipient_id = u.id)
+		             OR (m.sender_id = u.id AND m.recipient_id = ?)
+		          ORDER BY m.created_at DESC LIMIT 1), '')
+		FROM users u
+		WHERE u.id <> ?
+		  AND EXISTS (SELECT 1 FROM followers f
+		    WHERE f.status = 'accepted' AND
+		      ((f.follower_id = ? AND f.followee_id = u.id)
+		       OR (f.follower_id = u.id AND f.followee_id = ?)))
+		  AND (u.first_name LIKE ? OR u.last_name LIKE ? OR COALESCE(u.nickname, '') LIKE ?)
+		ORDER BY COALESCE((SELECT MAX(m.created_at) FROM messages m
+		  WHERE (m.sender_id = ? AND m.recipient_id = u.id)
+		     OR (m.sender_id = u.id AND m.recipient_id = ?)), '') DESC,
+		  u.first_name, u.last_name
+	`, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, user.ID, like, like, like, user.ID, user.ID)
+	if err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load chat people")
+		return
+	}
+	defer rows.Close()
+	people := make([]models.ChatPerson, 0)
+	for rows.Next() {
+		var person models.ChatPerson
+		if err := rows.Scan(&person.ID, &person.FirstName, &person.LastName, &person.Nickname, &person.AvatarPath, &person.IsPublic, &person.LastMessage, &person.LastMessageAt); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to read chat people")
+			return
+		}
+		person.IsPrivate = !person.IsPublic
+		people = append(people, person)
+	}
+	if err := rows.Err(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to read chat people")
+		return
+	}
+	person3JSON(w, http.StatusOK, map[string]any{"people": people})
+}
+
 type sendChatMessageRequest struct {
 	RecipientID string `json:"recipient_id"`
 	Content     string `json:"content"`
