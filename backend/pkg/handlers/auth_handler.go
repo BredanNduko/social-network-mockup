@@ -27,10 +27,19 @@ func NewAuthHandler(db *sql.DB, sessions *auth.SessionManager) *AuthHandler {
 }
 
 type registerRequest struct {
-	Email, Password, FirstName, LastName, DateOfBirth, Nickname, AboutMe string
-	IsPublic                                                             *bool
+	Email       string `json:"email"`
+	Password    string `json:"password"`
+	FirstName   string `json:"first_name"`
+	LastName    string `json:"last_name"`
+	DateOfBirth string `json:"date_of_birth"`
+	Nickname    string `json:"nickname"`
+	AboutMe     string `json:"about_me"`
+	IsPublic    *bool  `json:"is_public"`
 }
-type loginRequest struct{ Email, Password string }
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
 
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var input registerRequest

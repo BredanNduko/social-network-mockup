@@ -5,6 +5,7 @@ import GroupChatWindow from "../../components/chat/GroupChatWindow";
 import { api } from "../../lib/api";
 import { useSocket } from "../../context/SocketContext";
 import { useAuth } from "../../context/AuthContext";
+import { useRouter } from "next/router";
 
 const privateKey = (id) => `private:${id}`;
 const groupKey = (id) => `group:${id}`;
@@ -12,6 +13,7 @@ const groupKey = (id) => `group:${id}`;
 export default function ChatPage() {
   const { connected, sendMessage, subscribe } = useSocket();
   const { user } = useAuth();
+  const router = useRouter();
   const [mode, setMode] = useState("private");
   const [activeConversation, setActiveConversation] = useState(null);
   const [people, setPeople] = useState([]);
@@ -36,6 +38,14 @@ export default function ChatPage() {
       )
       .finally(() => setPeopleLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!router.isReady || !router.query.user || people.length === 0) return;
+    const person = people.find(
+      (item) => String(item.id) === String(router.query.user),
+    );
+    if (person) selectConversation(person);
+  }, [people, router.isReady, router.query.user]);
 
   useEffect(
     () =>

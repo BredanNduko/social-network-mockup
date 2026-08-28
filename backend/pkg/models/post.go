@@ -36,6 +36,8 @@ type Post struct {
 	ImagePath string         `json:"image_path,omitempty"`
 	Privacy   PostPrivacy    `json:"privacy"`
 	CreatedAt time.Time      `json:"created_at"`
+	ReactionCount int          `json:"reaction_count"`
+	UserReacted  bool         `json:"user_reacted"`
 
 	// Audience is only populated by handlers when Privacy == private and
 	// the requester is entitled to see the full audience list (e.g. the

@@ -26,6 +26,102 @@ func NewPostHandler(db *sql.DB) *PostHandler {
 	return &PostHandler{DB: db}
 }
 
+func (h *PostHandler) ReactionState(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httpError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	postID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "invalid post id")
+		return
+	}
+	post, err := getPostByID(r.Context(), h.DB, postID)
+	if errors.Is(err, sql.ErrNoRows) {
+		httpError(w, http.StatusNotFound, "post not found")
+		return
+	}
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to load post")
+		return
+	}
+	visible, err := canViewPost(r.Context(), h.DB, viewerID, post)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to resolve post visibility")
+		return
+	}
+	if !visible {
+		httpError(w, http.StatusNotFound, "post not found")
+		return
+	}
+	var count int
+	var reacted bool
+	if err := h.DB.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM post_reactions WHERE post_id = ?`, postID).Scan(&count); err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to load reactions")
+		return
+	}
+	if err := h.DB.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM post_reactions WHERE post_id = ? AND user_id = ?)`, postID, viewerID).Scan(&reacted); err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to load reaction state")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reaction_count": count, "user_reacted": reacted})
+}
+
+func (h *PostHandler) React(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httpError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	postID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "invalid post id")
+		return
+	}
+	post, err := getPostByID(r.Context(), h.DB, postID)
+	if errors.Is(err, sql.ErrNoRows) {
+		httpError(w, http.StatusNotFound, "post not found")
+		return
+	}
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to load post")
+		return
+	}
+	visible, err := canViewPost(r.Context(), h.DB, viewerID, post)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to resolve post visibility")
+		return
+	}
+	if !visible {
+		httpError(w, http.StatusNotFound, "post not found")
+		return
+	}
+	if _, err := h.DB.ExecContext(r.Context(), `INSERT OR IGNORE INTO post_reactions (post_id, user_id, reaction) VALUES (?, ?, 'like')`, postID, viewerID); err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to react to post")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user_reacted": true})
+}
+
+func (h *PostHandler) Unreact(w http.ResponseWriter, r *http.Request) {
+	viewerID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httpError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	postID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, "invalid post id")
+		return
+	}
+	if _, err := h.DB.ExecContext(r.Context(), `DELETE FROM post_reactions WHERE post_id = ? AND user_id = ?`, postID, viewerID); err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to remove reaction")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user_reacted": false})
+}
+
 // CreatePost handles POST /posts. It expects a multipart form with fields:
 //
 //	content   string, required unless an image is attached
@@ -261,6 +357,10 @@ func (h *PostHandler) GetGroupPosts(w http.ResponseWriter, r *http.Request) {
 		author.IsPrivate = !author.IsPublic
 		post.Author = &author
 		posts = append(posts, post)
+	}
+	if err := rows.Err(); err != nil {
+		httpError(w, http.StatusInternalServerError, "failed to read group posts")
+		return
 	}
 	writeJSON(w, http.StatusOK, posts)
 }

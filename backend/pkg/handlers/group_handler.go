@@ -47,16 +47,25 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req createGroupRequest
 	var imagePath string
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		if err := r.ParseMultipartForm(10 << 20); err != nil { person3Error(w, http.StatusBadRequest, "invalid form data"); return }
+		if err := r.ParseMultipartForm(10 << 20); err != nil {
+			person3Error(w, http.StatusBadRequest, "invalid form data")
+			return
+		}
 		req.Title, req.Description, req.Privacy = r.FormValue("title"), r.FormValue("description"), r.FormValue("privacy")
 		if file := singleGroupUpload(r); file != nil {
 			imagePath, err = utils.SaveUpload(file)
-			if err != nil { person3Error(w, http.StatusBadRequest, err.Error()); return }
+			if err != nil {
+				person3Error(w, http.StatusBadRequest, err.Error())
+				return
+			}
 		}
 	} else if err := person3DecodeJSON(r, &req); err != nil {
-		person3Error(w, http.StatusBadRequest, "invalid request body"); return
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
 	}
-	if req.Privacy == "" { req.Privacy = "public" }
+	if req.Privacy == "" {
+		req.Privacy = "public"
+	}
 	req.Title = strings.TrimSpace(req.Title)
 	req.Description = strings.TrimSpace(req.Description)
 	if req.Title == "" || req.Description == "" || (req.Privacy != "public" && req.Privacy != "private") {
@@ -64,7 +73,11 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	removeImageOnFailure := true
-	defer func() { if removeImageOnFailure && imagePath != "" { _ = os.Remove(imagePath) } }()
+	defer func() {
+		if removeImageOnFailure && imagePath != "" {
+			_ = os.Remove(imagePath)
+		}
+	}()
 	if len([]rune(req.Title)) > 150 || len([]rune(req.Description)) > 2000 {
 		person3Error(w, http.StatusBadRequest, "title or description is too long")
 		return
@@ -173,8 +186,8 @@ func (h *GroupHandler) Get(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	id, err := person3PathID(r.URL.Path, "/groups/")
-	if err != nil {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
 		person3Error(w, http.StatusBadRequest, "group id is required")
 		return
 	}
@@ -219,8 +232,8 @@ func (h *GroupHandler) Members(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	id, err := person3PathID(r.URL.Path, "/groups/")
-	if err != nil {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
 		person3Error(w, http.StatusBadRequest, "group id is required")
 		return
 	}
@@ -271,8 +284,7 @@ func (h *GroupHandler) Invite(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/groups/"), "/invite")
-	id = strings.Trim(id, "/")
+	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" {
 		person3Error(w, http.StatusBadRequest, "group id is required")
 		return
@@ -390,47 +402,99 @@ func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 
 func (h *GroupHandler) Leave(w http.ResponseWriter, r *http.Request) {
 	user, err := auth.GetUserFromRequest(r)
-	if err != nil { person3Error(w, http.StatusUnauthorized, "authentication required"); return }
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
-	if !h.isMember(id, fmt.Sprint(user.ID)) { person3Error(w, http.StatusForbidden, "group membership required"); return }
+	if !h.isMember(id, fmt.Sprint(user.ID)) {
+		person3Error(w, http.StatusForbidden, "group membership required")
+		return
+	}
 	var role string
-	if err := h.DB.QueryRow(`SELECT role FROM group_members WHERE group_id = ? AND user_id = ?`, id, fmt.Sprint(user.ID)).Scan(&role); err != nil { person3Error(w, http.StatusInternalServerError, "failed to load membership"); return }
+	if err := h.DB.QueryRow(`SELECT role FROM group_members WHERE group_id = ? AND user_id = ?`, id, fmt.Sprint(user.ID)).Scan(&role); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load membership")
+		return
+	}
 	if role == "creator" || (role == "admin" && h.adminCount(id) == 1) {
 		person3Error(w, http.StatusConflict, "the only admin cannot leave the group")
 		return
 	}
-	if _, err := h.DB.Exec(`DELETE FROM group_members WHERE group_id = ? AND user_id = ?`, id, fmt.Sprint(user.ID)); err != nil { person3Error(w, http.StatusInternalServerError, "failed to leave group"); return }
+	if _, err := h.DB.Exec(`DELETE FROM group_members WHERE group_id = ? AND user_id = ?`, id, fmt.Sprint(user.ID)); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to leave group")
+		return
+	}
 	person3JSON(w, http.StatusOK, map[string]string{"status": "left"})
 }
 
 func (h *GroupHandler) Update(w http.ResponseWriter, r *http.Request) {
 	user, err := auth.GetUserFromRequest(r)
-	if err != nil { person3Error(w, http.StatusUnauthorized, "authentication required"); return }
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	id := strings.TrimSpace(r.PathValue("id"))
-	if !h.isAdmin(id, fmt.Sprint(user.ID)) { person3Error(w, http.StatusForbidden, "admin membership required"); return }
+	if !h.isAdmin(id, fmt.Sprint(user.ID)) {
+		person3Error(w, http.StatusForbidden, "admin membership required")
+		return
+	}
 	var req createGroupRequest
-	if err := person3DecodeJSON(r, &req); err != nil { person3Error(w, http.StatusBadRequest, "invalid request body"); return }
+	if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
 	req.Title, req.Description = strings.TrimSpace(req.Title), strings.TrimSpace(req.Description)
-	if req.Title == "" || req.Description == "" || (req.Privacy != "public" && req.Privacy != "private") { person3Error(w, http.StatusBadRequest, "title, description and valid privacy are required"); return }
-	if _, err := h.DB.Exec(`UPDATE groups SET title = ?, description = ?, privacy = ? WHERE id = ?`, req.Title, req.Description, req.Privacy, id); err != nil { person3Error(w, http.StatusInternalServerError, "failed to update group"); return }
+	if req.Title == "" || req.Description == "" || (req.Privacy != "public" && req.Privacy != "private") {
+		person3Error(w, http.StatusBadRequest, "title, description and valid privacy are required")
+		return
+	}
+	if _, err := h.DB.Exec(`UPDATE groups SET title = ?, description = ?, privacy = ? WHERE id = ?`, req.Title, req.Description, req.Privacy, id); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to update group")
+		return
+	}
 	person3JSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
 
 func (h *GroupHandler) ManageMember(w http.ResponseWriter, r *http.Request) {
 	user, err := auth.GetUserFromRequest(r)
-	if err != nil { person3Error(w, http.StatusUnauthorized, "authentication required"); return }
+	if err != nil {
+		person3Error(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
 	groupID, memberID := strings.TrimSpace(r.PathValue("id")), strings.TrimSpace(r.PathValue("memberID"))
-	if !h.isAdmin(groupID, fmt.Sprint(user.ID)) { person3Error(w, http.StatusForbidden, "admin membership required"); return }
-	if memberID == fmt.Sprint(user.ID) { person3Error(w, http.StatusConflict, "you cannot manage your own membership"); return }
-	var action struct { Action string `json:"action"` }
-	if err := person3DecodeJSON(r, &action); err != nil { person3Error(w, http.StatusBadRequest, "invalid request body"); return }
+	if !h.isAdmin(groupID, fmt.Sprint(user.ID)) {
+		person3Error(w, http.StatusForbidden, "admin membership required")
+		return
+	}
+	if memberID == fmt.Sprint(user.ID) {
+		person3Error(w, http.StatusConflict, "you cannot manage your own membership")
+		return
+	}
+	var action struct {
+		Action string `json:"action"`
+	}
+	if err := person3DecodeJSON(r, &action); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
 	switch strings.ToLower(strings.TrimSpace(action.Action)) {
 	case "remove":
-		if _, err := h.DB.Exec(`DELETE FROM group_members WHERE group_id = ? AND user_id = ? AND role <> 'creator'`, groupID, memberID); err != nil { person3Error(w, http.StatusInternalServerError, "failed to remove member"); return }
+		if _, err := h.DB.Exec(`DELETE FROM group_members WHERE group_id = ? AND user_id = ? AND role <> 'creator'`, groupID, memberID); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to remove member")
+			return
+		}
 	case "promote", "demote":
-		role := "admin"; if action.Action == "demote" { role = "member" }
-		if _, err := h.DB.Exec(`UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ? AND role <> 'creator'`, role, groupID, memberID); err != nil { person3Error(w, http.StatusInternalServerError, "failed to update member role"); return }
-	default: person3Error(w, http.StatusBadRequest, "action must be remove, promote or demote"); return
+		role := "admin"
+		if action.Action == "demote" {
+			role = "member"
+		}
+		if _, err := h.DB.Exec(`UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ? AND role <> 'creator'`, role, groupID, memberID); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to update member role")
+			return
+		}
+	default:
+		person3Error(w, http.StatusBadRequest, "action must be remove, promote or demote")
+		return
 	}
 	person3JSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
@@ -598,6 +662,8 @@ func (h *GroupHandler) adminCount(groupID string) int {
 }
 
 func singleGroupUpload(r *http.Request) *multipart.FileHeader {
-	if r.MultipartForm == nil || len(r.MultipartForm.File["image"]) == 0 { return nil }
+	if r.MultipartForm == nil || len(r.MultipartForm.File["image"]) == 0 {
+		return nil
+	}
 	return r.MultipartForm.File["image"][0]
 }

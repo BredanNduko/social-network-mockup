@@ -27,6 +27,15 @@ export default function NotificationList() {
   const [dismissed, setDismissed] = useState([]);
   const [actionError, setActionError] = useState(null);
 
+  async function read(id) {
+    setActionError(null);
+    try {
+      await markRead(id);
+    } catch (err) {
+      setActionError(err.message || "Could not mark notification as read.");
+    }
+  }
+
   async function decide(item, action) {
     const payload = parsePayload(item.payload);
     if (!payload.request_id && !payload.invitation_id && !payload.from_user_id)
@@ -75,7 +84,19 @@ export default function NotificationList() {
           {visibleNotifications.length} notification
           {visibleNotifications.length === 1 ? "" : "s"}
         </strong>
-        <button className="button-secondary" onClick={markAllRead}>
+        <button
+          className="button-secondary"
+          onClick={async () => {
+            setActionError(null);
+            try {
+              await markAllRead();
+            } catch (err) {
+              setActionError(
+                err.message || "Could not mark notifications as read.",
+              );
+            }
+          }}
+        >
           Mark all as read
         </button>
       </div>
@@ -146,7 +167,7 @@ export default function NotificationList() {
                 {!item.is_read && (
                   <button
                     className="button-secondary"
-                    onClick={() => markRead(item.id)}
+                    onClick={() => read(item.id)}
                   >
                     Mark read
                   </button>
