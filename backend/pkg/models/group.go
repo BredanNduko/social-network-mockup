@@ -6,6 +6,8 @@ type Group struct {
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`
+	ImagePath   string    `json:"image_path,omitempty"`
+	Privacy     string    `json:"privacy"`
 	CreatorID   string    `json:"creator_id"`
 	CreatedAt   time.Time `json:"created_at"`
 }
@@ -26,4 +28,6 @@ type GroupInvitation struct {
 	Type          string    `json:"type"`
 	Status        string    `json:"status"`
 	CreatedAt     time.Time `json:"created_at"`
+	GroupTitle    string    `json:"group_title,omitempty"`
+	ActorName     string    `json:"actor_name,omitempty"`
 }

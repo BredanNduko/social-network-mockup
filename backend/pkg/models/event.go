@@ -11,6 +11,7 @@ type Event struct {
 	CreatedBy    string    `json:"created_by"`
 	CreatedAt    time.Time `json:"created_at"`
 	UserResponse string    `json:"user_response,omitempty"`
+	GoingCount   int       `json:"going_count"`
 }
 
 type EventResponse struct {

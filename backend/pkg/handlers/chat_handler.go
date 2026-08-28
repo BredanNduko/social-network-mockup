@@ -65,6 +65,10 @@ func (h *ChatHandler) PrivateHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		messages = append(messages, m)
 	}
+	if err := rows.Err(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to read private messages")
+		return
+	}
 	person3JSON(w, http.StatusOK, map[string]any{"messages": messages})
 }
 
@@ -128,8 +132,10 @@ func (h *ChatHandler) GroupHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.DB.Query(`
-		SELECT id, group_id, sender_id, content, created_at
-		FROM group_messages WHERE group_id = ? ORDER BY created_at ASC
+		SELECT gm.id, gm.group_id, gm.sender_id, gm.content, gm.created_at,
+		       TRIM(u.first_name || ' ' || u.last_name), COALESCE(u.avatar_path, '')
+		FROM group_messages gm JOIN users u ON u.id = gm.sender_id
+		WHERE gm.group_id = ? ORDER BY gm.created_at ASC
 	`, groupID)
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to load group messages")
@@ -139,11 +145,15 @@ func (h *ChatHandler) GroupHistory(w http.ResponseWriter, r *http.Request) {
 	messages := make([]models.GroupMessage, 0)
 	for rows.Next() {
 		var m models.GroupMessage
-		if err := rows.Scan(&m.ID, &m.GroupID, &m.SenderID, &m.Content, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.GroupID, &m.SenderID, &m.Content, &m.CreatedAt, &m.SenderName, &m.AvatarPath); err != nil {
 			person3Error(w, http.StatusInternalServerError, "failed to read group messages")
 			return
 		}
 		messages = append(messages, m)
+	}
+	if err := rows.Err(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to read group messages")
+		return
 	}
 	person3JSON(w, http.StatusOK, map[string]any{"messages": messages})
 }
@@ -184,7 +194,9 @@ func (h *ChatHandler) SendGroup(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusInternalServerError, "failed to save group message")
 		return
 	}
-	person3JSON(w, http.StatusCreated, models.GroupMessage{ID: id, GroupID: groupID, SenderID: userID, Content: req.Content, CreatedAt: now})
+	var senderName, avatarPath string
+	_ = h.DB.QueryRow(`SELECT TRIM(first_name || ' ' || last_name), COALESCE(avatar_path, '') FROM users WHERE id = ?`, userID).Scan(&senderName, &avatarPath)
+	person3JSON(w, http.StatusCreated, models.GroupMessage{ID: id, GroupID: groupID, SenderID: userID, Content: req.Content, CreatedAt: now, SenderName: senderName, AvatarPath: avatarPath})
 }
 
 // canPrivateChat deliberately accepts either direction. The project requirement

@@ -3,13 +3,16 @@ package handlers
 import (
 	"database/sql"
 	"fmt"
+	"mime/multipart"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/auth"
 	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/models"
+	"learn.zone01kisumu.ke/git/mnyawade/social-network/backend/pkg/utils"
 )
 
 type GroupHandler struct {
@@ -24,6 +27,7 @@ func NewGroupHandler(db *sql.DB, notifications *NotificationHandler) *GroupHandl
 type createGroupRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
+	Privacy     string `json:"privacy"`
 }
 
 type groupInviteRequest struct {
@@ -41,16 +45,26 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req createGroupRequest
-	if err := person3DecodeJSON(r, &req); err != nil {
-		person3Error(w, http.StatusBadRequest, "invalid request body")
-		return
+	var imagePath string
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if err := r.ParseMultipartForm(10 << 20); err != nil { person3Error(w, http.StatusBadRequest, "invalid form data"); return }
+		req.Title, req.Description, req.Privacy = r.FormValue("title"), r.FormValue("description"), r.FormValue("privacy")
+		if file := singleGroupUpload(r); file != nil {
+			imagePath, err = utils.SaveUpload(file)
+			if err != nil { person3Error(w, http.StatusBadRequest, err.Error()); return }
+		}
+	} else if err := person3DecodeJSON(r, &req); err != nil {
+		person3Error(w, http.StatusBadRequest, "invalid request body"); return
 	}
+	if req.Privacy == "" { req.Privacy = "public" }
 	req.Title = strings.TrimSpace(req.Title)
 	req.Description = strings.TrimSpace(req.Description)
-	if req.Title == "" || req.Description == "" {
+	if req.Title == "" || req.Description == "" || (req.Privacy != "public" && req.Privacy != "private") {
 		person3Error(w, http.StatusBadRequest, "title and description are required")
 		return
 	}
+	removeImageOnFailure := true
+	defer func() { if removeImageOnFailure && imagePath != "" { _ = os.Remove(imagePath) } }()
 	if len([]rune(req.Title)) > 150 || len([]rune(req.Description)) > 2000 {
 		person3Error(w, http.StatusBadRequest, "title or description is too long")
 		return
@@ -70,9 +84,9 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 
 	if _, err = tx.Exec(`
-		INSERT INTO groups (id, title, description, creator_id, created_at)
-		VALUES (?, ?, ?, ?, ?)
-	`, id, req.Title, req.Description, fmt.Sprint(user.ID), now); err != nil {
+		INSERT INTO groups (id, title, description, image_path, privacy, creator_id, created_at)
+		VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?)
+	`, id, req.Title, req.Description, imagePath, req.Privacy, fmt.Sprint(user.ID), now); err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to create group")
 		return
 	}
@@ -89,9 +103,10 @@ func (h *GroupHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	person3JSON(w, http.StatusCreated, models.Group{
-		ID: id, Title: req.Title, Description: req.Description,
+		ID: id, Title: req.Title, Description: req.Description, ImagePath: imagePath, Privacy: req.Privacy,
 		CreatorID: fmt.Sprint(user.ID), CreatedAt: now,
 	})
+	removeImageOnFailure = false
 }
 
 func (h *GroupHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +121,7 @@ func (h *GroupHandler) List(w http.ResponseWriter, r *http.Request) {
 	var rows *sql.Rows
 	if q == "" {
 		rows, err = h.DB.Query(`
-			SELECT g.id, g.title, g.description, g.creator_id, g.created_at,
+			SELECT g.id, g.title, g.description, COALESCE(g.image_path, ''), g.privacy, g.creator_id, g.created_at,
 			       (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id),
 			       EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id = g.id AND gm.user_id = ?),
 			       EXISTS(SELECT 1 FROM group_invitations gi WHERE gi.group_id = g.id AND gi.invited_user_id = ? AND gi.type = 'join_request' AND gi.status = 'pending')
@@ -115,7 +130,7 @@ func (h *GroupHandler) List(w http.ResponseWriter, r *http.Request) {
 	} else {
 		like := "%" + q + "%"
 		rows, err = h.DB.Query(`
-			SELECT g.id, g.title, g.description, g.creator_id, g.created_at,
+			SELECT g.id, g.title, g.description, COALESCE(g.image_path, ''), g.privacy, g.creator_id, g.created_at,
 			       (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id),
 			       EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id = g.id AND gm.user_id = ?),
 			       EXISTS(SELECT 1 FROM group_invitations gi WHERE gi.group_id = g.id AND gi.invited_user_id = ? AND gi.type = 'join_request' AND gi.status = 'pending')
@@ -135,12 +150,12 @@ func (h *GroupHandler) List(w http.ResponseWriter, r *http.Request) {
 		var g models.Group
 		var memberCount int
 		var isMember, isPending bool
-		if err := rows.Scan(&g.ID, &g.Title, &g.Description, &g.CreatorID, &g.CreatedAt, &memberCount, &isMember, &isPending); err != nil {
+		if err := rows.Scan(&g.ID, &g.Title, &g.Description, &g.ImagePath, &g.Privacy, &g.CreatorID, &g.CreatedAt, &memberCount, &isMember, &isPending); err != nil {
 			person3Error(w, http.StatusInternalServerError, "failed to read groups")
 			return
 		}
 		groups = append(groups, map[string]any{
-			"id": g.ID, "title": g.Title, "description": g.Description,
+			"id": g.ID, "title": g.Title, "description": g.Description, "image_path": g.ImagePath, "privacy": g.Privacy,
 			"creator_id": g.CreatorID, "created_at": g.CreatedAt,
 			"member_count": memberCount, "is_member": isMember, "is_pending": isPending,
 		})
@@ -166,9 +181,9 @@ func (h *GroupHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	var g models.Group
 	err = h.DB.QueryRow(`
-		SELECT id, title, description, creator_id, created_at
+		SELECT id, title, description, COALESCE(image_path, ''), privacy, creator_id, created_at
 		FROM groups WHERE id = ?
-	`, id).Scan(&g.ID, &g.Title, &g.Description, &g.CreatorID, &g.CreatedAt)
+	`, id).Scan(&g.ID, &g.Title, &g.Description, &g.ImagePath, &g.Privacy, &g.CreatorID, &g.CreatedAt)
 	if err == sql.ErrNoRows {
 		person3Error(w, http.StatusNotFound, "group not found")
 		return
@@ -243,6 +258,10 @@ func (h *GroupHandler) Members(w http.ResponseWriter, r *http.Request) {
 		m.User = &profile
 		members = append(members, m)
 	}
+	if err := rows.Err(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to read group members")
+		return
+	}
 	person3JSON(w, http.StatusOK, map[string]any{"members": members})
 }
 
@@ -296,8 +315,14 @@ func (h *GroupHandler) Invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.Notifications != nil {
+		var groupTitle, inviterName string
+		_ = h.DB.QueryRow(`
+			SELECT g.title, TRIM(u.first_name || ' ' || u.last_name)
+			FROM groups g JOIN users u ON u.id = ? WHERE g.id = ?
+		`, fmt.Sprint(user.ID), id).Scan(&groupTitle, &inviterName)
 		_ = h.Notifications.CreateNotification(req.UserID, "group_invitation", map[string]string{
-			"group_id": id, "invited_by": fmt.Sprint(user.ID), "invitation_id": invID,
+			"group_id": id, "group_title": groupTitle, "invited_by": fmt.Sprint(user.ID),
+			"invited_by_name": inviterName, "invitation_id": invID,
 		})
 	}
 	person3JSON(w, http.StatusCreated, models.GroupInvitation{
@@ -321,6 +346,19 @@ func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 		person3Error(w, http.StatusConflict, "you are already a member")
 		return
 	}
+	var privacy string
+	if err := h.DB.QueryRow(`SELECT privacy FROM groups WHERE id = ?`, id).Scan(&privacy); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to load group privacy")
+		return
+	}
+	if privacy == "public" {
+		if _, err := h.DB.Exec(`INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)`, id, fmt.Sprint(user.ID), time.Now().UTC()); err != nil {
+			person3Error(w, http.StatusInternalServerError, "failed to join group")
+			return
+		}
+		person3JSON(w, http.StatusCreated, map[string]string{"status": "joined"})
+		return
+	}
 	requestID, err := newPerson3ID()
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to generate request id")
@@ -337,11 +375,64 @@ func (h *GroupHandler) RequestJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	var creatorID string
 	if err := h.DB.QueryRow(`SELECT creator_id FROM groups WHERE id = ?`, id).Scan(&creatorID); err == nil && h.Notifications != nil {
+		var groupTitle, requesterName string
+		_ = h.DB.QueryRow(`
+			SELECT g.title, TRIM(u.first_name || ' ' || u.last_name)
+			FROM groups g JOIN users u ON u.id = ? WHERE g.id = ?
+		`, fmt.Sprint(user.ID), id).Scan(&groupTitle, &requesterName)
 		_ = h.Notifications.CreateNotification(creatorID, "group_join_request", map[string]string{
-			"group_id": id, "requested_by": fmt.Sprint(user.ID), "request_id": requestID,
+			"group_id": id, "group_title": groupTitle, "requested_by": fmt.Sprint(user.ID),
+			"requested_by_name": requesterName, "request_id": requestID,
 		})
 	}
 	person3JSON(w, http.StatusCreated, map[string]string{"request_id": requestID, "status": "pending"})
+}
+
+func (h *GroupHandler) Leave(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil { person3Error(w, http.StatusUnauthorized, "authentication required"); return }
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !h.isMember(id, fmt.Sprint(user.ID)) { person3Error(w, http.StatusForbidden, "group membership required"); return }
+	var role string
+	if err := h.DB.QueryRow(`SELECT role FROM group_members WHERE group_id = ? AND user_id = ?`, id, fmt.Sprint(user.ID)).Scan(&role); err != nil { person3Error(w, http.StatusInternalServerError, "failed to load membership"); return }
+	if role == "creator" || (role == "admin" && h.adminCount(id) == 1) {
+		person3Error(w, http.StatusConflict, "the only admin cannot leave the group")
+		return
+	}
+	if _, err := h.DB.Exec(`DELETE FROM group_members WHERE group_id = ? AND user_id = ?`, id, fmt.Sprint(user.ID)); err != nil { person3Error(w, http.StatusInternalServerError, "failed to leave group"); return }
+	person3JSON(w, http.StatusOK, map[string]string{"status": "left"})
+}
+
+func (h *GroupHandler) Update(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil { person3Error(w, http.StatusUnauthorized, "authentication required"); return }
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !h.isAdmin(id, fmt.Sprint(user.ID)) { person3Error(w, http.StatusForbidden, "admin membership required"); return }
+	var req createGroupRequest
+	if err := person3DecodeJSON(r, &req); err != nil { person3Error(w, http.StatusBadRequest, "invalid request body"); return }
+	req.Title, req.Description = strings.TrimSpace(req.Title), strings.TrimSpace(req.Description)
+	if req.Title == "" || req.Description == "" || (req.Privacy != "public" && req.Privacy != "private") { person3Error(w, http.StatusBadRequest, "title, description and valid privacy are required"); return }
+	if _, err := h.DB.Exec(`UPDATE groups SET title = ?, description = ?, privacy = ? WHERE id = ?`, req.Title, req.Description, req.Privacy, id); err != nil { person3Error(w, http.StatusInternalServerError, "failed to update group"); return }
+	person3JSON(w, http.StatusOK, map[string]string{"status": "updated"})
+}
+
+func (h *GroupHandler) ManageMember(w http.ResponseWriter, r *http.Request) {
+	user, err := auth.GetUserFromRequest(r)
+	if err != nil { person3Error(w, http.StatusUnauthorized, "authentication required"); return }
+	groupID, memberID := strings.TrimSpace(r.PathValue("id")), strings.TrimSpace(r.PathValue("memberID"))
+	if !h.isAdmin(groupID, fmt.Sprint(user.ID)) { person3Error(w, http.StatusForbidden, "admin membership required"); return }
+	if memberID == fmt.Sprint(user.ID) { person3Error(w, http.StatusConflict, "you cannot manage your own membership"); return }
+	var action struct { Action string `json:"action"` }
+	if err := person3DecodeJSON(r, &action); err != nil { person3Error(w, http.StatusBadRequest, "invalid request body"); return }
+	switch strings.ToLower(strings.TrimSpace(action.Action)) {
+	case "remove":
+		if _, err := h.DB.Exec(`DELETE FROM group_members WHERE group_id = ? AND user_id = ? AND role <> 'creator'`, groupID, memberID); err != nil { person3Error(w, http.StatusInternalServerError, "failed to remove member"); return }
+	case "promote", "demote":
+		role := "admin"; if action.Action == "demote" { role = "member" }
+		if _, err := h.DB.Exec(`UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ? AND role <> 'creator'`, role, groupID, memberID); err != nil { person3Error(w, http.StatusInternalServerError, "failed to update member role"); return }
+	default: person3Error(w, http.StatusBadRequest, "action must be remove, promote or demote"); return
+	}
+	person3JSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
 
 func (h *GroupHandler) DecideInvitation(w http.ResponseWriter, r *http.Request) {
@@ -440,15 +531,18 @@ func (h *GroupHandler) Invitations(w http.ResponseWriter, r *http.Request) {
 	}
 	userID := fmt.Sprint(user.ID)
 	rows, err := h.DB.Query(`
-		SELECT gi.id, gi.group_id, gi.invited_by, gi.invited_user_id, gi.type, gi.status, gi.created_at
+		SELECT gi.id, gi.group_id, gi.invited_by, gi.invited_user_id, gi.type, gi.status, gi.created_at,
+		       g.title, TRIM(u.first_name || ' ' || u.last_name)
 		FROM group_invitations gi
+		JOIN groups g ON g.id = gi.group_id
+		JOIN users u ON u.id = CASE WHEN gi.type = 'invite' THEN gi.invited_by ELSE gi.invited_user_id END
 		WHERE gi.status = 'pending'
-		  AND (gi.invited_user_id = ? OR gi.invited_by = ?
+		  AND ((gi.type = 'invite' AND gi.invited_user_id = ?)
 		       OR (gi.type = 'join_request' AND EXISTS (
 			SELECT 1 FROM groups g WHERE g.id = gi.group_id AND g.creator_id = ?
 		)))
 		ORDER BY gi.created_at DESC
-	`, userID, userID, userID)
+	`, userID, userID)
 	if err != nil {
 		person3Error(w, http.StatusInternalServerError, "failed to load invitations")
 		return
@@ -457,11 +551,15 @@ func (h *GroupHandler) Invitations(w http.ResponseWriter, r *http.Request) {
 	items := make([]models.GroupInvitation, 0)
 	for rows.Next() {
 		var inv models.GroupInvitation
-		if err := rows.Scan(&inv.ID, &inv.GroupID, &inv.InvitedBy, &inv.InvitedUserID, &inv.Type, &inv.Status, &inv.CreatedAt); err != nil {
+		if err := rows.Scan(&inv.ID, &inv.GroupID, &inv.InvitedBy, &inv.InvitedUserID, &inv.Type, &inv.Status, &inv.CreatedAt, &inv.GroupTitle, &inv.ActorName); err != nil {
 			person3Error(w, http.StatusInternalServerError, "failed to read invitations")
 			return
 		}
 		items = append(items, inv)
+	}
+	if err := rows.Err(); err != nil {
+		person3Error(w, http.StatusInternalServerError, "failed to read invitations")
+		return
 	}
 	person3JSON(w, http.StatusOK, map[string]any{"invitations": items})
 }
@@ -486,4 +584,20 @@ func (h *GroupHandler) isMember(groupID, userID string) bool {
 func (h *GroupHandler) isCreator(groupID, userID string) bool {
 	var exists bool
 	return h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM groups WHERE id = ? AND creator_id = ?)`, groupID, userID).Scan(&exists) == nil && exists
+}
+
+func (h *GroupHandler) isAdmin(groupID, userID string) bool {
+	var exists bool
+	return h.DB.QueryRow(`SELECT EXISTS(SELECT 1 FROM group_members WHERE group_id = ? AND user_id = ? AND role IN ('creator', 'admin'))`, groupID, userID).Scan(&exists) == nil && exists
+}
+
+func (h *GroupHandler) adminCount(groupID string) int {
+	var count int
+	_ = h.DB.QueryRow(`SELECT COUNT(*) FROM group_members WHERE group_id = ? AND role IN ('creator', 'admin')`, groupID).Scan(&count)
+	return count
+}
+
+func singleGroupUpload(r *http.Request) *multipart.FileHeader {
+	if r.MultipartForm == nil || len(r.MultipartForm.File["image"]) == 0 { return nil }
+	return r.MultipartForm.File["image"][0]
 }

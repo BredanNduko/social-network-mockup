@@ -91,7 +91,8 @@ func (h *EventHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	rows, err := h.DB.Query(`
 		SELECT e.id, e.group_id, e.title, e.description, e.event_time, e.created_by, e.created_at,
-		       COALESCE(er.response, '')
+		       COALESCE(er.response, ''),
+		       (SELECT COUNT(*) FROM event_responses going WHERE going.event_id = e.id AND going.response = 'going')
 		FROM events e
 		LEFT JOIN event_responses er ON er.event_id = e.id AND er.user_id = ?
 		WHERE e.group_id = ?
@@ -106,7 +107,7 @@ func (h *EventHandler) List(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var event models.Event
 		var response string
-		if err := rows.Scan(&event.ID, &event.GroupID, &event.Title, &event.Description, &event.EventTime, &event.CreatedBy, &event.CreatedAt, &response); err != nil {
+		if err := rows.Scan(&event.ID, &event.GroupID, &event.Title, &event.Description, &event.EventTime, &event.CreatedBy, &event.CreatedAt, &response, &event.GoingCount); err != nil {
 			person3Error(w, http.StatusInternalServerError, "failed to read events")
 			return
 		}
@@ -187,6 +188,9 @@ func (h *EventHandler) notifyGroupAboutEvent(groupID, creatorID, eventID string)
 		}); err != nil {
 			logNotifyError("event_creation", err)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		logNotifyError("event_creation", err)
 	}
 }
 

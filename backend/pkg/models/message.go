@@ -16,4 +16,6 @@ type GroupMessage struct {
 	SenderID  string    `json:"sender_id"`
 	Content   string    `json:"content"`
 	CreatedAt time.Time `json:"created_at"`
+	SenderName string `json:"sender_name,omitempty"`
+	AvatarPath string `json:"avatar_path,omitempty"`
 }

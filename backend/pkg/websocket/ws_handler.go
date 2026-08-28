@@ -132,9 +132,11 @@ func (h *Handler) handleGroupMessage(client *Client, msg incomingMessage) {
 		client.Send(EncodeEnvelope("error", map[string]string{"message": "failed to save group message"}))
 		return
 	}
+	var senderName, avatarPath string
+	_ = h.DB.QueryRow(`SELECT TRIM(first_name || ' ' || last_name), COALESCE(avatar_path, '') FROM users WHERE id = ?`, client.UserID).Scan(&senderName, &avatarPath)
 	payload := EncodeEnvelope("group_message", map[string]any{
 		"id": id, "group_id": msg.GroupID, "sender_id": client.UserID,
-		"content": msg.Content, "created_at": now,
+		"content": msg.Content, "created_at": now, "sender_name": senderName, "avatar_path": avatarPath,
 	})
 	h.sendToGroupMembers(msg.GroupID, payload)
 }
@@ -151,6 +153,7 @@ func (h *Handler) sendToGroupMembers(groupID string, message []byte) {
 			h.Hub.SendToUser(userID, message)
 		}
 	}
+	_ = rows.Err()
 }
 
 func (h *Handler) userGroups(userID string) ([]string, error) {
