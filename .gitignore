@@ -10,6 +10,7 @@ frontend/out/
 
 # Env
 **/.env
+frontend/.env.local
 !.env.example
 
 # Uploads (keep dir, ignore contents)
