@@ -9,6 +9,7 @@ import GroupChatWindow from "../../components/chat/GroupChatWindow";
 import { api } from "../../lib/api";
 import { mediaUrl } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { useSocket } from "../../context/SocketContext";
 import styles from "../../styles/Groups.module.css";
 
 export default function GroupDetailPage() {
@@ -24,10 +25,65 @@ export default function GroupDetailPage() {
   const [activeSection, setActiveSection] = useState("posts");
   const [showSettings, setShowSettings] = useState(false);
 
+  const { connected, sendMessage, subscribe } = useSocket();
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState(null);
+
   useEffect(() => {
     if (!id) return;
     loadGroup(id);
   }, [id]);
+
+  useEffect(() => {
+    if (!id || !group?.isMember || activeSection !== "chat") return;
+
+    let cancelled = false;
+
+    async function loadChat() {
+      setChatLoading(true);
+      setChatError(null);
+
+      try {
+        const data = await api.get(`/api/chat/groups/${id}`);
+
+        if (!cancelled) {
+          setChatMessages(data.messages || []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setChatError(err.message || "Could not load group chat.");
+        }
+      } finally {
+        if (!cancelled) {
+          setChatLoading(false);
+        }
+      }
+    }
+
+    loadChat();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id, group?.isMember, activeSection]);
+
+  useEffect(
+    () =>
+      subscribe((envelope) => {
+        if (envelope.type !== "group_message") return;
+
+        const message = envelope.data;
+
+        if (String(message.group_id) !== String(id)) return;
+
+        setChatMessages((current) => [
+          ...current.filter((item) => item.id !== message.id),
+          message,
+        ]);
+      }),
+    [id, subscribe],
+  );
 
   async function loadGroup(groupId) {
     setLoading(true);
@@ -122,6 +178,34 @@ export default function GroupDetailPage() {
 
   function handlePostCreated(post) {
     setPosts((current) => [post, ...current]);
+  }
+
+  async function sendGroupMessage(content) {
+    if (!id || !group?.isMember) return;
+
+    setChatError(null);
+
+    try {
+      if (connected) {
+        sendMessage({
+          type: "group_message",
+          group_id: String(id),
+          content,
+        });
+        return;
+      }
+
+      const message = await api.post(`/api/chat/groups/${id}`, {
+        content,
+      });
+
+      setChatMessages((current) => [
+        ...current.filter((item) => item.id !== message.id),
+        message,
+      ]);
+    } catch (err) {
+      setChatError(err.message || "Could not send the message.");
+    }
   }
 
   if (loading)
@@ -339,7 +423,15 @@ export default function GroupDetailPage() {
           {activeSection === "chat" && (
             <section className={styles.section}>
               <h2>Group chat</h2>
-              <GroupChatWindow group={group} />
+              <GroupChatWindow
+                group={group}
+                messages={chatMessages}
+                loading={chatLoading}
+                error={chatError}
+                connected={connected}
+                onSend={sendGroupMessage}
+                onBack={() => setActiveSection("posts")}
+              />
             </section>
           )}
         </>
