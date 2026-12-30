@@ -1,7 +1,11 @@
+const DEMO = process.env.NEXT_PUBLIC_DEMO === '1';
+// Loaded like this so a normal build leaves the demo out.
+const demo = process.env.NEXT_PUBLIC_DEMO === '1' ? require('../demo/server') : null;
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
 
 export function mediaUrl(path) {
   if (!path) return '';
+  if (DEMO) return path; // the demo keeps pictures as data URLs
   const filename = path.replace(/^backend\/uploads\//, '').replace(/^uploads\//, '');
   return `${API_URL}/uploads/${filename}`;
 }
@@ -16,6 +20,12 @@ export class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
+  if (DEMO) {
+    return demo.demoRequest(path, options).catch((error) => {
+      throw new ApiError(error.code || 'unknown_error', error.message, error.status);
+    });
+  }
+
   const isFormData = options.body instanceof FormData;
 
   const res = await fetch(`${API_URL}${path}`, {

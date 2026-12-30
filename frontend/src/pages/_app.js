@@ -5,7 +5,11 @@ import { useEffect } from "react";
 import Navbar from "../components/layout/Navbar";
 import Sidebar from "../components/layout/Sidebar";
 import { SocketProvider } from "../context/SocketContext";
+import dynamic from "next/dynamic";
+import Head from "next/head";
 import { NotificationProvider } from "../context/NotificationContext";
+
+const DemoBar = process.env.NEXT_PUBLIC_DEMO === "1" ? dynamic(() => import("../demo/DemoBar"), { ssr: false }) : null;
 
 function Layout({ children }) {
   const { loading, isAuthenticated } = useAuth();
@@ -26,6 +30,7 @@ function Layout({ children }) {
 
   return (
     <>
+      {DemoBar && <DemoBar />}
       <Navbar />
       <div className="layout">
         <Sidebar />
@@ -38,6 +43,11 @@ function Layout({ children }) {
 export default function App({ Component, pageProps }) {
   return (
     <AuthProvider>
+      <Head>
+        <title>Social network</title>
+        <link rel="icon" href={`${process.env.NEXT_PUBLIC_BASE_PATH || ""}/favicon.ico`} />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+      </Head>
       <SocketProvider>
         <NotificationProvider>
           <Layout>

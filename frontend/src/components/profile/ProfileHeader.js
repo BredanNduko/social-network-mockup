@@ -18,7 +18,8 @@ export default function ProfileHeader({ profile, onProfileUpdate }) {
       const response = await api.patch("/api/profile/visibility", {
         is_public: !profile.is_public,
       });
-      onProfileUpdate(response.data || response);
+      // The server answers with only the changed field, so keep the rest of the profile.
+      onProfileUpdate((current) => ({ ...current, ...(response.data || response) }));
       setConfirming(false);
     } catch (err) {
       setError(err.message || "Could not update profile visibility.");

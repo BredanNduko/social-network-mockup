@@ -39,10 +39,7 @@ export default function ChatWindow({
           <h2>
             {recipient.first_name} {recipient.last_name}
           </h2>
-          <p>
-            @{recipient.nickname || "user"}{" "}
-            <span className="chat-online">Online</span>
-          </p>
+          {recipient.nickname && <p>@{recipient.nickname}</p>}
         </div>
       </header>
       {error && (
@@ -72,7 +69,9 @@ export default function ChatWindow({
       )}
       <MessageInput onSend={onSend} disabled={loading} />
       <p className="chat-status">
-        {connected ? "Live WebSocket connection" : "HTTP delivery"}
+        {connected
+          ? "New messages show up by themselves."
+          : "Not live. Messages still send, but refresh to see replies."}
       </p>
     </section>
   );

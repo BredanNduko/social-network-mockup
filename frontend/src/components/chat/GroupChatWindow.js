@@ -1,4 +1,5 @@
 import { mediaUrl } from "../../lib/api";
+import { useAuth } from "../../context/AuthContext";
 import MessageInput from "./MessageInput";
 
 export default function GroupChatWindow({
@@ -10,6 +11,7 @@ export default function GroupChatWindow({
   onSend,
   onBack,
 }) {
+  const { user } = useAuth();
   if (!group)
     return (
       <section className="chat-main chat-empty">
@@ -50,7 +52,10 @@ export default function GroupChatWindow({
       ) : (
         <ul className="chat-messages">
           {messages.map((message) => (
-            <li className="chat-message" key={message.id}>
+            <li
+              className={`chat-message ${String(message.sender_id) === String(user?.id) ? "chat-message-own" : "chat-message-other"}`}
+              key={message.id}
+            >
               <small>
                 {message.sender_name || `User ${message.sender_id}`}
               </small>
@@ -62,7 +67,9 @@ export default function GroupChatWindow({
       )}
       <MessageInput onSend={onSend} disabled={loading} />
       <p className="chat-status">
-        {connected ? "Live WebSocket connection" : "HTTP delivery"}
+        {connected
+          ? "New messages show up by themselves."
+          : "Not live. Messages still send, but refresh to see replies."}
       </p>
     </section>
   );

@@ -20,6 +20,7 @@ export default function GroupDetailPage() {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [actionError, setActionError] = useState(null);
   const [showInvite, setShowInvite] = useState(false);
   const [showEventForm, setShowEventForm] = useState(false);
   const [activeSection, setActiveSection] = useState("posts");
@@ -86,8 +87,8 @@ export default function GroupDetailPage() {
   );
 
   async function loadGroup(groupId) {
-    setLoading(true);
     setError(null);
+    setActionError(null);
     try {
       const data = await api.get(`/api/groups/${groupId}`);
       const base = {
@@ -130,7 +131,7 @@ export default function GroupDetailPage() {
       await api.post(`/api/groups/${id}/join`);
       await loadGroup(id);
     } catch (err) {
-      setError(err.message || "Could not send the join request.");
+      setActionError(err.message || "Could not send the join request.");
     }
   }
 
@@ -139,7 +140,7 @@ export default function GroupDetailPage() {
       await api.delete(`/api/groups/${id}/membership`);
       await loadGroup(id);
     } catch (err) {
-      setError(err.message || "Could not leave the group.");
+      setActionError(err.message || "Could not leave the group.");
     }
   }
 
@@ -148,7 +149,7 @@ export default function GroupDetailPage() {
       await api.patch(`/api/groups/${id}/members/${memberId}`, { action });
       await loadGroup(id);
     } catch (err) {
-      setError(err.message || "Could not update this member.");
+      setActionError(err.message || "Could not update this member.");
     }
   }
 
@@ -163,7 +164,7 @@ export default function GroupDetailPage() {
       setShowSettings(false);
       await loadGroup(id);
     } catch (err) {
-      setError(err.message || "Could not update the group.");
+      setActionError(err.message || "Could not update the group.");
     }
   }
 
@@ -267,10 +268,20 @@ export default function GroupDetailPage() {
             className={styles.buttonPrimary}
             disabled={group.isPending}
           >
-            {group.isPending ? "Request pending" : "Request to join"}
+            {group.isPending
+              ? "Request pending"
+              : group.privacy === "private"
+                ? "Request to join"
+                : "Join"}
           </button>
         )}
       </div>
+
+      {actionError && (
+        <p className={styles.errorText} role="alert">
+          {actionError}
+        </p>
+      )}
 
       {showInvite && (
         <GroupInviteModal groupId={id} onClose={() => setShowInvite(false)} />
@@ -313,7 +324,7 @@ export default function GroupDetailPage() {
 
       {!group.isMember ? (
         <section className={styles.section}>
-          <h2>Private group area</h2>
+          <h2>For members</h2>
           <p className={styles.cardDescription}>
             Join the group to see members, posts, events and the group chat.
           </p>

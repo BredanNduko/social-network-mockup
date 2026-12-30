@@ -2,6 +2,10 @@
 
 A Facebook-like social network built with a Next.js frontend and a Go backend using SQLite, migrations, session cookies, image uploads and WebSockets.
 
+**Try it:** https://bredan-nduko.vercel.app/demo/social-network/ (a demo that runs in your browser, where you can switch between four people)
+
+Built by a team at Zone01 Kisumu.
+
 ## Implemented requirements
 
 - Registration and login with session cookies
@@ -57,7 +61,7 @@ docker compose down -v
 
 ### Local development
 
-The backend requires Go 1.22 with CGO support. The frontend requires Node.js 18 or newer.
+The backend requires Go 1.22 with CGO support. The frontend requires Node.js 20.9 or newer.
 
 Backend:
 
